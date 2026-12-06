@@ -174,12 +174,12 @@ necesitamos configurar la seguridad de su red *wireless* del siguiente modo:
 
 .. table:: Parámetros de configuración
    
-   ================= =================
-    Modo             WPA2-Enterprise
+   ================= ===================
+    Modo             |WPA|\ 2-Enterprise
     Servidor radius  192.168.0.1
     Puerto           1812
     secreto          clavesecreta
-   ================= =================
+   ================= ===================
 
 donde hemos supuesto que nuestro servidor ocupa la |IP| *192.168.0.1*.
 
@@ -189,6 +189,149 @@ donde hemos supuesto que nuestro servidor ocupa la |IP| *192.168.0.1*.
 Configuración adicional
 =======================
 Aparte de la configuración básica, pueden interesarnos otras funcionalidades.
+
+Métodos de autenticación
+------------------------
+Los servidores |RADIUS| permiten distintos mecanismos de autenticación. Por eso,
+al conectarmos usando |WPA|\ 2-Enterprise desde un cliente (un móvil, un
+portátil) debemos eligir cómo se lleva a cabo el acceso:
+
+.. image:: files/android-wifi-conf.png
+
+Esta autenticación debe estar configurada en el servidor, ya que el punto de
+acceso es un mero intermediario en la negociación. Sin embargo, en la
+configuración expuesta hasta ahora no hemos hecho referencia a ello. Toca
+hacerlo ahora.
+
+.. rubric:: Un poco de teoría
+
+Antes de meternos en harina es preciso entender cómo es la autenticación. La
+autenticación en |WPA|\ 2-Enterprise es |EAP| y existen tres posibilidades:
+
+.. _dragonfly:
+
+a. Autenticación sin túnel |TLS| como es el caso de |EAP|\ -PWD, que
+   logra la autenticación del cliente y la clave de sesión mediante el
+   intercambio *Dragonfly*\ [#]_ . Otro caso es el de |EAP|\ - SIM en
+   que servidor y cliente ya disponen de una clave simétrica predefinida en
+   ambos extremos.
+
+#. Autenticación con túnel |TLS| que usa certificados tanto en el servidor como
+   en el cliente como es el caso de |EAP|\ -\ |TLS|. En este caso, no hay
+   credenciales de cliente, ya que los clientes se autentican a través de
+   certificados. Esto no quiere decir que no existan usuarios. Pueden existir,
+   puesto que puede interesarnos definir políticas personales de acceso para
+   cada uno de ellos, pero la autenticación es con el certificado del cliente y
+   la identidad del propietario del certificado se lleva a cabo mediante algún
+   campo de éste como el ``CN:``.
+
+#. Autenticación con túnel |TLS|, pero sólo el servidor tiene certificado. El
+   cliente sí tiene credenciales de acceso y esto exige, una vez que se ha
+   establecido el túnel gracias al certificado del servidor, un método posterior
+   (interior o de fase 2) que lleve a cabo la autenticación en sí. Por eso,
+   cuando la autentición es de este tipo, se usan dos métodos:
+
+   1. Método |EAP| *exterior*, que es el que posibilita el establecimiento del
+      túnel. Es el caso de |EAP|\ -\ |PEAP| o |EAP|\ -\ |TTLS|.
+
+   2. Método *interior*, que es el que posibilita la autenticación en sí con
+      credenciales una vez que se estableció el tunel seguro. Si el exterior es
+      |EAP|\ -\ |PEAP|, este método *interior* será |EAP| también forzosamente
+      (como |EAP|\ - |GTC|\ o |EAP|\ - mschapv2), pero si es |EAP|\ - |TTLS| no
+      tiene por qué y pueden existir otros métodos adicionales como |PAP|.
+
+En consecuencia:
+
+* Sólo en este tercer caso tendremos que definir dos métodos (y el cliente de la
+  red wifi seleccionar los dos al establecer la conexión).
+* Sólo en el primer caso, no tendremos que definir ningún certificado.
+* Sólo en el segundo caso, tendremos que definir, además del de servidor, un
+  certificado de cliente que cumple la función de la credenciales.
+
+Por último, es preciso afinar sobre :ref:`los certificados <cert-digital>`. Es
+obvio que deben ser certificados confiables: los clientes deben confiar en que el
+certificado del servidor no sea fraudulento, y el servidor debe confiar en los
+certificados que identifican al cliente. Ello implica que deben estar firmados
+por alguna |CA| raíz en la que confíen directamente o a través de una autoridad
+intermedia\ [#]_, lo cual implica que el certificado de ésta deba estar
+instalado en sus sistemas operativos.
+
+La dificultad es que los certificados públicos de las |CA| reconocidas no se
+suelen emitir para estas tareas de autenticación con |EAP|, por lo que se usa
+como certificado raíz uno emitido por la propia organización. En el servidor
+esto no es un problema, ya que es único y como administrador lo controlamos, por
+lo que podremos instalar el certificado raíz que preparemos como cúspide de la
+cadena de confianza tanto del propio certificado de servidor como de los
+certificados de los clientes (en caso del método |EAP|\ -\ |TLS|), pero en los
+clientes sí lo es, ya que son múltiples y en muchas ocasiones los proporciona el
+propio usuario y no la organización. Nótese que al tener que confiar los
+clientes en el certificado de servidor, aunque no haya certificados de clientes
+(porque se use |EAP|\ -\ |PEAP|, por ejemplo), siempre es necesario actuar sobre
+los dispositivos clientes para instalar en ellos el certificado de la |CA| raíz.
+Lo habitual para solucionarlo es utilizar una herramienta de *gestión unificada
+de puntos finales* (|UEM| por sus siglas en inglés).
+
+.. rubric:: Configuración en Freeradius_
+
+El meollo de gran parte de los expuesto está en el archivo
+:file:`modules-available/eap` que debería estar habilitado por defecto. Es ahí
+donde se declaran los métodos |EAP| que soporta nuestro servidor y qué
+certificado de servidor se usa. Échemos un vistazo somero a su contenido para
+entender qué métodos de autenticación se soportan y, por tanto, qué métodos
+podrán elegir nuestros clientes.
+
+El archivo, se compone de un bloque (``eap``) porque, precisamente, el archivo
+define la configuración de este *framework* de autenticación. Dentro de él hay
+una serie de subbloques (``peap``, ``gtc``, ``tls``, ``ttls``), etc. que definen
+métodos |EAP| de autenticación (|EAP|\ -\ |PEAP|, |EAP|\ -\ |GTC|, etc.). La
+única excepción es el bloque ``tls-config tls-common`` que no define un método
+de autenticación, sino una configuración |TLS| llamada ``tls-common`` que usan
+los métodos que basados en túneles |TLS|.
+
+Observando ese archivo podemos ver qué métodos de autenticación |EAP|
+soportamos. Por ejemplo, en el archivo no hay bloque ``pwd``, por tanto, no hay
+soporte para |EAP|\ -PWD. Soportamos todos los definidos, aunque se puede
+escoger uno predeterminado que se usará cuando el cliente no negocia cuál quiere
+usar:
+
+.. code-block:: none
+   :emphasize-lines: 2
+
+   eap {
+      default_eap_type = md5  # Mejor peap o ttls
+      # [...]
+   }
+
+.. todo:: Ver qué se puede hacer con el bloque pwd.
+
+En el caso de nuestro servidor este método es |EAP|\ -\ MD5, que, por supuesto,
+tiene su correspondiente bloque ``md5``. Este método, sin embargo, es
+considerado obsoleto e inseguro y  se basa en que el servidor envía una
+*salt* aleatorio al cliente y este para autenticarse calcula el *hash* de esa sal
+y la contraseña de usuario, mientras que la identidad suele ir en claro. No es
+nada recomendable, porque MD5 está roto y, además, un atacante malicioso puede
+capturar la *salt*, el *hash* de respuesta e intentar hacer ataques de fuerza
+bruta con diccionario para intentar obtener la contraseña. Sería más que
+recomendable, pues:
+
+- Cambiar esa línea para que el predeterminado sea otro.
+- Eliminar el bloque de este método para evitar su soporte
+- Comprobar si algún método externo basado en túnel |TLS| lo define como método
+  interno predeterminado. Así, pues, deberíamos comprobar los bloques de |EAP|\
+  -\ |PEAP| y |EAP|\ -\ |TTLS|. Si lo hacemos veremos, que el segundo de ellos
+  lo define también, por lo que deberíamos cambiarlo a otro más seguro como
+  ``mschapv2`` o ``gtc``:
+
+  .. code-block:: none
+     :emphasize-lines: 3
+
+     ttls {
+         tls = tls-common
+         default_eap_type = md5  # Mejor gtc o mschapv2
+         [...]
+     }
+
+.. todo:: Hablar de los certificados y inner-tunnel
 
 Conexiones simultáneas
 ----------------------
@@ -248,12 +391,31 @@ PAM <pam>`.
    instalado el cliente :deb:`sqlite3`, pero es pequeño y solo se necesita para
    registrar los usuarios.
 
+.. [#] Es una variante de un :ref:`intercambio Diffie-Hellman de clave elíptica
+   efímero (ECDHE) <diffie-hellman>` en que el punto base de la curva no se
+   comparte públicamente entre ambos extremos, sino que es generado de forma
+   independiente en cada uno de ellos a partir de la contraseña de usuario y
+   algunos otros datos. El nombre de usuario sí viaja en claro. Si el cliente
+   no conoce la contraseña, entonce no podrá derivar correctamente el punto de
+   la curva y el intercambio de clavfe Diffie-Hellmann no tendrá éxito.
+
+.. [#] Para entender apropiadamente todo esto debería tener algunas nociones de
+   Criptografía (revise el :ref:`apendice al respecto <crypto>`, si no es así).
+   En particular, estamos refiriéndonos al concepto de :ref:`cadena de confianza
+   <pki>`
+
 .. |RADIUS| replace:: :abbr:`RADIUS (Remote Authentication Dial In User Service)`
 .. |EAP| replace:: :abbr:`EAP (Extensible Authentication Protocol)`
 .. |PEAP| replace:: :abbr:`PEAP (Protected Extensible Authentication Protocol)`
 .. |NAS| replace:: :abbr:`NAS (Network Authentication Server)`
 .. |TLS| replace:: :abbr:`TLS (Transport Layer Security)`
 .. |UDP| replace:: :abbr:`UDP (User Datagram Protocol)`
+.. |WPA| replace:: :abbr:`WPA (Wifi Protected Access)`
+.. |TTLS| replace:: :abbr:`TTLS (Tunneled Transport Layer Security)`
+.. |PAP| replace:: :abbr:`PAP (Password Authentication Protocol)`
+.. |GTC| replace:: :abbr:`GTC (Generic Token Card)`
+.. |CA| replace:: :abbr:`CA (Certification Authority)`
+.. |UEM| replace:: :abbr:`UEM (Unified Enpoins Management)`
 
 .. _Freeradius: https://freeradius.org/
 .. _SQLite: https://sqlite.org/
