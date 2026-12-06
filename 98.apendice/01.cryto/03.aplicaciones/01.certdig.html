@@ -660,7 +660,9 @@ como una secuencia de <code class="docutils literal notranslate"><span class="pr
                            +--- ContentInfo #2
 </pre></div>
 </div>
-<p>Dentro de estas dos últimas estructuras <abbr title="Public-Key Cryptography Standards">PKCS</abbr>#7 se encontrará la información.</p>
+<p>Dentro de estas últimas estructuras <abbr title="Public-Key Cryptography Standards">PKCS</abbr>#7 (dos en el esquema) se
+encontrará la información en sí, aunque no en todos los archivos
+encontraremos las mismas ni en el mismo número.</p>
 <p>Operaciones habituales:</p>
 <ol class="arabic">
 <li><p>Consultar qué contiene el archivo:</p>
@@ -676,11 +678,55 @@ como una secuencia de <code class="docutils literal notranslate"><span class="pr
 <span class="go">Certificate bag</span>
 </pre></div>
 </div>
-<p>La orden, precisamente, nos indica qué contienen las dos estructuras
-con las que terminamos el esquema anterior:</p>
+<p>La orden, precisamente, nos indica para el archivo de ejemplo qué
+contienen las dos estructuras con las que terminamos el esquema anterior:</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>AuthenticatedSafe: SEQUENCE OF ContentInfo
+   +--- ContentInfo #1
+   |       +--- contentType (data)
+   |       +--- content: OCTET STRING
+   |               +--- SafeContents: SEQUENCE OF SafeBag
+   |                       +--- SafeBag #1
+   |
+   +--- ContentInfo #2
+           +--- contentType (encryptedData)
+           +--- content:
+                  +--- encryptedContentAlgorithm: 3DES...
+                  +--- ...
+                  +--- encryptedContent: OCTET STRING (cifrado)
+                           +--- SafeContents: SEQUENCE OF SafeBag
+                                    +--- SafeBag #1
+                                    +--- SafeBag #2
+                                    +--- SafeBag #3
+</pre></div>
+</div>
+<p>Es decir:</p>
 <ol class="loweralpha simple">
-<li><p>La primera es de tipo <code class="docutils literal notranslate"><span class="pre">data</span></code>… SEGUIR.</p></li>
+<li><p>El primer <code class="docutils literal notranslate"><span class="pre">ContentInfo</span></code> es de tipo <code class="docutils literal notranslate"><span class="pre">data</span></code> y PKCS#12 precisa que
+debe ser un <code class="docutils literal notranslate"><span class="pre">SafeContents</span></code>, que no es más que una secuencia de elementos
+<code class="docutils literal notranslate"><span class="pre">SafeBag</span></code>. En este caso, solo hay uno (la clave privada).</p></li>
+<li><p>El segundo <code class="docutils literal notranslate"><span class="pre">ContentInfo</span></code> en cambio es de tipo <code class="docutils literal notranslate"><span class="pre">encryptedData</span></code>, así
+que los datos que almacena (<code class="docutils literal notranslate"><span class="pre">encryptedContent</span></code>) sí están cifrados. Lo
+que se cifra de nuevo es un <code class="docutils literal notranslate"><span class="pre">SafeContents</span></code> con tres <code class="docutils literal notranslate"><span class="pre">SafeBag</span></code>: los
+tres certificados.</p></li>
 </ol>
+<p>Por su parte <code class="docutils literal notranslate"><span class="pre">SafeBag</span></code> se define así:</p>
+<div class="highlight-asn1 notranslate"><div class="highlight"><pre><span></span><span class="n n-Type">SafeBag</span><span class="w"> </span><span class="o">::=</span><span class="w"> </span><span class="kd">SEQUENCE</span><span class="w"> </span><span class="p">{</span>
+<span class="w">   </span><span class="nv">bagId</span><span class="w">          </span><span class="n n-Type">BAG-TYPE</span><span class="p">.</span><span class="nv">&amp;id</span><span class="w"> </span><span class="p">({</span><span class="n n-Type">PKCS12BagSet</span><span class="p">}),</span>
+<span class="w">   </span><span class="nv">bagValue</span><span class="w">       </span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="k">EXPLICIT</span><span class="w"> </span><span class="n n-Type">BAG-TYPE</span><span class="p">.</span><span class="n n-Type">&amp;Type</span><span class="p">({</span><span class="n n-Type">PKCS12BagSet</span><span class="p">}{</span><span class="err">@</span><span class="nv">bagId</span><span class="p">}),</span>
+<span class="w">   </span><span class="nv">bagAttributes</span><span class="w">  </span><span class="kd">SET OF</span><span class="w"> </span><span class="n n-Type">PKCS12Attribute</span><span class="w"> </span><span class="kd">OPTIONAL</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>o sea, básicamente una secuencia de elementos cada uno de los cuales puede
+ser de un determinado tipo y dependiendo del tipo, así será la estructura
+<abbr title="Abstract Syntax Notation One">ASN.1</abbr> que almacene en <code class="docutils literal notranslate"><span class="pre">bagValue</span></code>. En el primer <code class="docutils literal notranslate"><span class="pre">ContentInfo</span></code> el
+SafeBag es de tipo <code class="docutils literal notranslate"><span class="pre">pkcs8ShroudedKeyBag</span></code>, o sea una clave privada
+ya cifrada en formato <abbr title="Public-Key Cryptography Standards">PKCS</abbr>#8; y en el segundo los <code class="docutils literal notranslate"><span class="pre">SafeBag</span></code> son de tipo
+<code class="docutils literal notranslate"><span class="pre">certBag</span></code> y contienen certificados <code class="docutils literal notranslate"><span class="pre">X.509</span></code>.</p>
+<p>Obsérvese que toda la información está cifrada (con 3DES): la clave
+privada porque ya lo está en su estructura <abbr title="Public-Key Cryptography Standards">PKCS</abbr>#8, y los certificados
+porque se han incluido todos dentro de una estructura <code class="docutils literal notranslate"><span class="pre">encryptedData</span></code> de
+<abbr title="Public-Key Cryptography Standards">PKCS</abbr>#7.</p>
 </li>
 <li><p>Apilar los certificados y clave privada contenidos en el <kbd class="kbd docutils literal notranslate">.p12</kbd>
 en un archivo <abbr title="Private Enhanced Mail">PEM</abbr>:</p>

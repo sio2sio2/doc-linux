@@ -622,7 +622,9 @@ X.509/|PKCS|\ #8
                                  +--- ContentInfo #1
                                  +--- ContentInfo #2
    
-   Dentro de estas dos últimas estructuras |PKCS|\ #7 se encontrará la información.
+   Dentro de estas últimas estructuras |PKCS|\ #7 (dos en el esquema) se
+   encontrará la información en sí, aunque no en todos los archivos
+   encontraremos las mismas ni en el mismo número.
 
    Operaciones habituales:
 
@@ -639,10 +641,61 @@ X.509/|PKCS|\ #8
          Certificate bag
          Certificate bag
 
-      La orden, precisamente, nos indica qué contienen las dos estructuras
-      con las que terminamos el esquema anterior:
+      La orden, precisamente, nos indica para el archivo de ejemplo qué
+      contienen las dos estructuras con las que terminamos el esquema anterior:
 
-      a. La primera es de tipo ``data``... SEGUIR.
+      .. code-block:: none
+
+         AuthenticatedSafe: SEQUENCE OF ContentInfo
+            +--- ContentInfo #1
+            |       +--- contentType (data)
+            |       +--- content: OCTET STRING
+            |               +--- SafeContents: SEQUENCE OF SafeBag
+            |                       +--- SafeBag #1
+            |
+            +--- ContentInfo #2
+                    +--- contentType (encryptedData)
+                    +--- content:
+                           +--- encryptedContentAlgorithm: 3DES...
+                           +--- ...
+                           +--- encryptedContent: OCTET STRING (cifrado)
+                                    +--- SafeContents: SEQUENCE OF SafeBag
+                                             +--- SafeBag #1
+                                             +--- SafeBag #2
+                                             +--- SafeBag #3
+
+      Es decir:
+
+      a. El primer ``ContentInfo`` es de tipo ``data`` y PKCS#12 precisa que
+         debe ser un ``SafeContents``, que no es más que una secuencia de elementos
+         ``SafeBag``. En este caso, solo hay uno (la clave privada).
+
+      b. El segundo ``ContentInfo`` en cambio es de tipo ``encryptedData``, así
+         que los datos que almacena (``encryptedContent``) sí están cifrados. Lo
+         que se cifra de nuevo es un ``SafeContents`` con tres ``SafeBag``: los
+         tres certificados.
+
+      Por su parte ``SafeBag`` se define así:
+
+      .. code-block:: asn1
+
+         SafeBag ::= SEQUENCE {
+            bagId          BAG-TYPE.&id ({PKCS12BagSet}),
+            bagValue       [0] EXPLICIT BAG-TYPE.&Type({PKCS12BagSet}{@bagId}),
+            bagAttributes  SET OF PKCS12Attribute OPTIONAL
+         }
+
+      o sea, básicamente una secuencia de elementos cada uno de los cuales puede
+      ser de un determinado tipo y dependiendo del tipo, así será la estructura
+      |ASN.1| que almacene en ``bagValue``. En el primer ``ContentInfo`` el
+      SafeBag es de tipo ``pkcs8ShroudedKeyBag``, o sea una clave privada
+      ya cifrada en formato |PKCS|\ #8; y en el segundo los ``SafeBag`` son de tipo
+      ``certBag`` y contienen certificados ``X.509``.
+
+      Obsérvese que toda la información está cifrada (con 3DES): la clave
+      privada porque ya lo está en su estructura |PKCS|\ #8, y los certificados
+      porque se han incluido todos dentro de una estructura ``encryptedData`` de
+      |PKCS|\ #7.
 
    #. Apilar los certificados y clave privada contenidos en el :kbd:`.p12`
       en un archivo |PEM|::
