@@ -15,7 +15,7 @@ Gestión de usuarios
 
 * Hay varios modos de gestionarlos, pero el modo más compacto y completo de
   hacerlo es a través de la sección correspondiente de la
-  :program:`Administración de equipos`.
+  :program:`Administración de equipos` (o ejecutando directamente :program:`netplwiz`).
 
 * A grandes rasgos hay tres **usuarios** locales definidos:
 
