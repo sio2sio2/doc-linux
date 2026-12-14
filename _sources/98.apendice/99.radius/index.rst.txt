@@ -309,47 +309,56 @@ de autenticación, sino una configuración |TLS| llamada ``tls-common`` que usan
 los métodos que basados en túneles |TLS|.
 
 Observando ese archivo podemos ver qué métodos de autenticación |EAP|
-soportamos. Por ejemplo, en el archivo no hay bloque ``pwd``, por tanto, no hay
-soporte para |EAP|\ -PWD. Soportamos todos los definidos, aunque se puede
-escoger uno predeterminado que se usará cuando el cliente no negocia cuál quiere
-usar:
+soportamos:
 
-.. code-block:: none
-   :emphasize-lines: 2
+|EAP|\ -MD5
+   Es un mecanismo obsoleto e inseguro, que se basa en que el servidor envía una
+   *salt* aleatorio al cliente y éste para autenticarse calcula el *hash* de esa
+   sal y la contraseña de usuario, mientras que la identidad suele ir en claro.
+   No es nada recomendable, porque MD5 está roto y, además, un atacante
+   malicioso puede capturar la *salt*, el *hash* de respuesta e intentar hacer
+   ataques de fuerza bruta con diccionario para intentar obtener la contraseña. 
+   Por eso convendría desterrarlo de nuesta configuración. Para empezar es el
+   predeterminado que se usará cuando el cliente no negocia cuál quiere usar:
 
-   eap {
-      default_eap_type = md5  # Mejor peap o ttls
-      # [...]
-   }
+   .. code-block:: none
+      :emphasize-lines: 2
 
-.. todo:: Ver qué se puede hacer con el bloque pwd.
+      eap {
+         default_eap_type = md5  # Mejor peap o ttls
+         # [...]
+      }
 
-En el caso de nuestro servidor este método es |EAP|\ -\ MD5, que, por supuesto,
-tiene su correspondiente bloque ``md5``. Este método, sin embargo, es
-considerado obsoleto e inseguro y  se basa en que el servidor envía una
-*salt* aleatorio al cliente y este para autenticarse calcula el *hash* de esa sal
-y la contraseña de usuario, mientras que la identidad suele ir en claro. No es
-nada recomendable, porque MD5 está roto y, además, un atacante malicioso puede
-capturar la *salt*, el *hash* de respuesta e intentar hacer ataques de fuerza
-bruta con diccionario para intentar obtener la contraseña. Sería más que
-recomendable, pues:
+   Así que mejor lo sustituimos por otro. Además, si buscamos encontraremos un
+   bloque ``md5`` que sería mejor eliminar o comentar por completo. Por último,
+   deberíamos comprobar los bloques de |EAP|\ -\ |PEAP| y |EAP|\ -\ |TTLS|. Si
+   lo hacemos veremos, que el segundo de ellos lo define como método interno
+   predeterminado, por lo que deberíamos cambiarlo a otro más seguro como
+   ``mschapv2`` o ``gtc``:
 
-- Cambiar esa línea para que el predeterminado sea otro.
-- Eliminar el bloque de este método para evitar su soporte
-- Comprobar si algún método externo basado en túnel |TLS| lo define como método
-  interno predeterminado. Así, pues, deberíamos comprobar los bloques de |EAP|\
-  -\ |PEAP| y |EAP|\ -\ |TTLS|. Si lo hacemos veremos, que el segundo de ellos
-  lo define también, por lo que deberíamos cambiarlo a otro más seguro como
-  ``mschapv2`` o ``gtc``:
+   .. code-block:: none
+      :emphasize-lines: 3
 
-  .. code-block:: none
-     :emphasize-lines: 3
+      ttls {
+          tls = tls-common
+          default_eap_type = md5  # Mejor gtc o mschapv2
+          [...]
+      }
 
-     ttls {
-         tls = tls-common
-         default_eap_type = md5  # Mejor gtc o mschapv2
+|EAP|\ -PWD
+   No hay soporte para él, porque el bloque ``pwd`` está comentado. Es un método
+   fiable, así que podríamos darle soporte descomentando al menos las siguientes
+   líneas:
+
+   .. code-block:: none
+
+      pwd {
+         group = 19
+         server_id = dptoinfo@iescdl.es
          [...]
-     }
+         virtual-server = "inner-tunnel"
+      }
+
 
 .. todo:: Hablar de los certificados y inner-tunnel
 
@@ -372,12 +381,14 @@ con nuestra configuración de autenticación:
 
    # /tmp/eapoltest.conf
    network={
-       key_mgmt=WPA-EAP
-       eap=PEAP               # o TTLS
+       eap=PEAP               # o TTLS o PWD.
        identity="cliente"
        password="nolasabes"
        phase2="auth=MSCHAPV2" # o GTC (o PAP o CHAP, si usamos EAP-TTLS)
    }
+
+.. note:: En caso de escoger |EAP|\ -PWD, no existe método interior, así que
+   :code:`phase2` es una línea que sobra.
 
 Con este archivo podremos hacer una prueba completa:
 
@@ -388,8 +399,104 @@ Con este archivo podremos hacer una prueba completa:
    [...]
    SUCCESS
 
-Conexiones simultáneas
-----------------------
+Grupos
+------
+Los usuarios de RADIUS pueden pertenecer a grupos lo que permite establecer
+políticas sin tener que asignarlas individualmente a cada usuario.  Por ejemplo,
+podríamos distinguir entre el grupo *pringaos* y el grupo *privilegiaos*. Todos
+los usuario que pertenecen al primero puede tener una limitación horaria de 8:00
+a 12:00 sólo en días laborables y todos los del segundo una limitación de
+8:00-20:00 todos los días.
+
+En :file:`users` no podemos definir usuarios, pero sí si utilizamos |SQL|:
+
+.. code-block:: console
+
+   # echo "INSERT INTO radusergrpup (username, groupname, priority) VALUES ('cliente', 'pringaos', 1);" \
+      | sqlite3 /var/cache/radius/users-sqlite.db
+
+En este caso, hemos añadido (en la tabla ``radusergroup`` que es la apropiada)
+el usuario *cliente* al grupo *pringaos* con un orden de procesamiento de **1**.
+El grupo no se ha creado antes, porque no hay tabla dedicada a tal cosa. Por
+otro lado es importante entender qué es el orden de procesamiento, aunque el
+campo se llame prioridad.
+
+Cuando RADIUS evalúa un atributo, revisa primero si se asignó particularmente
+para el usuario y luego si se asignó para los grupos a los que pertenece en el
+orden de procesamiento que se definió al agregarlo al grupo\ [#]_. Además, al
+darle valor a atributo se pueden usar dos operadores:
+
++ El operador ``:=`` sobrescribe cualquier valor anterior definido.
++ El operador ``=`` respeta cualquier valor anterior definido.
+
+Volveremos a esto con ejemplos, cuando sepamos cómo definir algunas
+limitaciones.
+
+Limitaciones
+------------
+Nos hemos circunscrito a definir usuarios válidos, pero un servidor RADIUS permite
+establecer distintas políticas que limiten el acceso como:
+
+- Máximo número de conexiones simultáneas
+- Máximo tiempo de uso diario o mensual.
+- Máximo volumen de tráfico diario o mensual.
+- Horario de acceso.
+- Duración máxima de sesión.
+
+Obsérvese que podemos distinguir en estas limitaciones:
+
+a. Accesos que, por haberse superado ya el límite, se sabe que se tienen
+   que rechazar como lo son el horario de acceso, si accedemos fuera de él, o el
+   número máximo de conexiones simultáneas, si ya las hemos alcanado. Estas
+   limitaciones las infoma RADIUS enviando un paquete ``Access-Reject``
+   en vez de un paquete ``Access-Access``.
+
+#. Accesos que aún no han alcanzado el límite, pero que lo alcazarán en el
+   futuro, como lo son el horario de acceso, si accedemos dentro de él, la
+   duración máxima de sesión, o el tiempo máximo de uso, si aún no lo hemos
+   alcanzado. Estas limitaciones las informa RADIUS enviando un campo
+   ``Session-Timeout`` en el paquete ``Access-Access``, es decir, el servidor
+   RADIUS informa al punto de acceso que debe aceptarse la conexión, pero le
+   informa cuándo debe desconectar al cliente.
+
+#. Accesos, que aún no han alcanzado el límite, y que no puede estimarse cuándo
+   se alcanzarán como el máximo volumen de tráfico. En estos caso, el servidor
+   RADIUS informa al punto de acceso en el momento de sobrepasar el límite con
+   un paquete ``Disconnect-Request`` (o ``CoA-Request`` si alcanzar el límite
+   supone una modificación de las condiciones de conexion como disminuir la
+   velocidad y no una desconexión).
+
+Además, según la información que necesite el servidor RADIUS podemos
+distinguir:
+
+a. Limitaciones que pueden calcularse con el propio acceso, como el horario de
+   acceso o la duración máxima de sesión.
+
+#. Limitaciones que exigen que el servidor RADIUS sea periódicamente informado
+   por el punto de acceso como el número de conexiones simultáneas que exigen
+   que el servidor sea informado de cuándo empieza o acaban las conexiones, o
+   el volumen máximo de tráfico que requiere que se le informe del consumo. En
+   estos casos, el servidor recibe esta información por un puerto distinto al
+   que recibe las consultas sobre autenticación, el puerto de *accounting* que
+   habitualmente es el **1813**.
+
+Todas estas disquisiciones son importantes porque dependiendo del *software* de
+que disponga el punto de acceso, se podrán implementar o no, ya que el hecho de
+que uno permita la autenticación con |WPA|\ 2-Enterprise, no supone que luego
+tenga en cuenta ``Session-Timeout`` o que tenga implementado el servicio que
+informa periódicamente al servidor a través del puerto de *accounting*. De
+hecho, si el punto de acceso, no nos da la posibilidad de definir este puerto,
+es casi seguro que no lo implementará.
+
+Dicho esto, comencemos con algunas configuraciones:
+
+.. rubric:: Horario de acceso
+
+
+.. rubric:: Duración máxima de sesión
+
+
+.. rubric:: Conexiones simultáneas
 
 .. http://lists.freeradius.org/pipermail/freeradius-users/2016-April/083292.html
 .. http://lists.freeradius.org/pipermail/freeradius-users/2017-January/086105.html
@@ -465,6 +572,9 @@ PAM <pam>`.
    En particular, estamos refiriéndonos al concepto de :ref:`cadena de confianza
    <pki>`
 
+.. [#] Si se agregó el usuario a dos grupos con el mismo orden de procesamiento,
+   el comportamiento no está definido y es imprevisible.
+
 .. |RADIUS| replace:: :abbr:`RADIUS (Remote Authentication Dial In User Service)`
 .. |EAP| replace:: :abbr:`EAP (Extensible Authentication Protocol)`
 .. |PEAP| replace:: :abbr:`PEAP (Protected Extensible Authentication Protocol)`
@@ -479,6 +589,7 @@ PAM <pam>`.
 .. |GTC| replace:: :abbr:`GTC (Generic Token Card)`
 .. |CA| replace:: :abbr:`CA (Certification Authority)`
 .. |UEM| replace:: :abbr:`UEM (Unified Enpoins Management)`
+.. |SQL| replace:: :abbr:`SQL (Structured Query Language)`
 
 .. _Freeradius: https://freeradius.org/
 .. _SQLite: https://sqlite.org/

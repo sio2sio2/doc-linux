@@ -215,8 +215,8 @@ autenticación <abbr title="Extensible Authentication Protocol">EAP</abbr>, sino
 <span id="radius-pa"></span><h2><span class="section-number">9.6.2. </span>Autenticadores<a class="headerlink" href="#autenticadores" title="Link to this heading">¶</a></h2>
 <p>Para que el punto de acceso actúe como autenticador de nuestro servidores,
 necesitamos configurar la seguridad de su red <em>wireless</em> del siguiente modo:</p>
-<table class="docutils align-default" id="id15">
-<caption><span class="caption-text">Parámetros de configuración</span><a class="headerlink" href="#id15" title="Link to this table">¶</a></caption>
+<table class="docutils align-default" id="id16">
+<caption><span class="caption-text">Parámetros de configuración</span><a class="headerlink" href="#id16" title="Link to this table">¶</a></caption>
 <tbody>
 <tr class="row-odd"><td><p>Modo</p></td>
 <td><p><abbr title="Wifi Protected Access">WPA</abbr>2-Enterprise</p></td>
@@ -329,35 +329,27 @@ métodos <abbr title="Extensible Authentication Protocol">EAP</abbr> de autentic
 de autenticación, sino una configuración <abbr title="Transport Layer Security">TLS</abbr> llamada <code class="docutils literal notranslate"><span class="pre">tls-common</span></code> que usan
 los métodos que basados en túneles <abbr title="Transport Layer Security">TLS</abbr>.</p>
 <p>Observando ese archivo podemos ver qué métodos de autenticación <abbr title="Extensible Authentication Protocol">EAP</abbr>
-soportamos. Por ejemplo, en el archivo no hay bloque <code class="docutils literal notranslate"><span class="pre">pwd</span></code>, por tanto, no hay
-soporte para <abbr title="Extensible Authentication Protocol">EAP</abbr>-PWD. Soportamos todos los definidos, aunque se puede
-escoger uno predeterminado que se usará cuando el cliente no negocia cuál quiere
-usar:</p>
+soportamos:</p>
+<dl>
+<dt><abbr title="Extensible Authentication Protocol">EAP</abbr>-MD5</dt><dd><p>Es un mecanismo obsoleto e inseguro, que se basa en que el servidor envía una
+<em>salt</em> aleatorio al cliente y éste para autenticarse calcula el <em>hash</em> de esa
+sal y la contraseña de usuario, mientras que la identidad suele ir en claro.
+No es nada recomendable, porque MD5 está roto y, además, un atacante
+malicioso puede capturar la <em>salt</em>, el <em>hash</em> de respuesta e intentar hacer
+ataques de fuerza bruta con diccionario para intentar obtener la contraseña.
+Por eso convendría desterrarlo de nuesta configuración. Para empezar es el
+predeterminado que se usará cuando el cliente no negocia cuál quiere usar:</p>
 <div class="highlight-none notranslate"><div class="highlight"><pre><span></span>eap {
 <span class="hll">   default_eap_type = md5  # Mejor peap o ttls
 </span>   # [...]
 }
 </pre></div>
 </div>
-<div class="admonition-todo admonition" id="id7">
-<p class="admonition-title">Por hacer</p>
-<p>Ver qué se puede hacer con el bloque pwd.</p>
-</div>
-<p>En el caso de nuestro servidor este método es <abbr title="Extensible Authentication Protocol">EAP</abbr>-MD5, que, por supuesto,
-tiene su correspondiente bloque <code class="docutils literal notranslate"><span class="pre">md5</span></code>. Este método, sin embargo, es
-considerado obsoleto e inseguro y  se basa en que el servidor envía una
-<em>salt</em> aleatorio al cliente y este para autenticarse calcula el <em>hash</em> de esa sal
-y la contraseña de usuario, mientras que la identidad suele ir en claro. No es
-nada recomendable, porque MD5 está roto y, además, un atacante malicioso puede
-capturar la <em>salt</em>, el <em>hash</em> de respuesta e intentar hacer ataques de fuerza
-bruta con diccionario para intentar obtener la contraseña. Sería más que
-recomendable, pues:</p>
-<ul>
-<li><p>Cambiar esa línea para que el predeterminado sea otro.</p></li>
-<li><p>Eliminar el bloque de este método para evitar su soporte</p></li>
-<li><p>Comprobar si algún método externo basado en túnel <abbr title="Transport Layer Security">TLS</abbr> lo define como método
-interno predeterminado. Así, pues, deberíamos comprobar los bloques de <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> y <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Tunneled Transport Layer Security">TTLS</abbr>. Si lo hacemos veremos, que el segundo de ellos
-lo define también, por lo que deberíamos cambiarlo a otro más seguro como
+<p>Así que mejor lo sustituimos por otro. Además, si buscamos encontraremos un
+bloque <code class="docutils literal notranslate"><span class="pre">md5</span></code> que sería mejor eliminar o comentar por completo. Por último,
+deberíamos comprobar los bloques de <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> y <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Tunneled Transport Layer Security">TTLS</abbr>. Si
+lo hacemos veremos, que el segundo de ellos lo define como método interno
+predeterminado, por lo que deberíamos cambiarlo a otro más seguro como
 <code class="docutils literal notranslate"><span class="pre">mschapv2</span></code> o <code class="docutils literal notranslate"><span class="pre">gtc</span></code>:</p>
 <div class="highlight-none notranslate"><div class="highlight"><pre><span></span>ttls {
     tls = tls-common
@@ -366,9 +358,21 @@ lo define también, por lo que deberíamos cambiarlo a otro más seguro como
 }
 </pre></div>
 </div>
-</li>
-</ul>
-<div class="admonition-todo admonition" id="id8">
+</dd>
+<dt><abbr title="Extensible Authentication Protocol">EAP</abbr>-PWD</dt><dd><p>No hay soporte para él, porque el bloque <code class="docutils literal notranslate"><span class="pre">pwd</span></code> está comentado. Es un método
+fiable, así que podríamos darle soporte descomentando al menos las siguientes
+líneas:</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>pwd {
+   group = 19
+   server_id = dptoinfo@iescdl.es
+   [...]
+   virtual-server = "inner-tunnel"
+}
+</pre></div>
+</div>
+</dd>
+</dl>
+<div class="admonition-todo admonition" id="id7">
 <p class="admonition-title">Por hacer</p>
 <p>Hablar de los certificados y inner-tunnel</p>
 </div>
@@ -385,13 +389,17 @@ paquete <a class="extlink-deb reference external" href="https://packages.debian.
 con nuestra configuración de autenticación:</p>
 <div class="highlight-ini notranslate"><div class="highlight"><pre><span></span><span class="c1"># /tmp/eapoltest.conf</span>
 <span class="na">network</span><span class="o">=</span><span class="s">{</span>
-<span class="w">    </span><span class="na">key_mgmt</span><span class="o">=</span><span class="s">WPA-EAP</span>
-<span class="w">    </span><span class="na">eap</span><span class="o">=</span><span class="s">PEAP</span><span class="w">               </span><span class="c1"># o TTLS</span>
+<span class="w">    </span><span class="na">eap</span><span class="o">=</span><span class="s">PEAP</span><span class="w">               </span><span class="c1"># o TTLS o PWD.</span>
 <span class="w">    </span><span class="na">identity</span><span class="o">=</span><span class="s">"cliente"</span>
 <span class="w">    </span><span class="na">password</span><span class="o">=</span><span class="s">"nolasabes"</span>
 <span class="w">    </span><span class="na">phase2</span><span class="o">=</span><span class="s">"auth=MSCHAPV2"</span><span class="w"> </span><span class="c1"># o GTC (o PAP o CHAP, si usamos EAP-TTLS)</span>
 <span class="na">}</span>
 </pre></div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Nota</p>
+<p>En caso de escoger <abbr title="Extensible Authentication Protocol">EAP</abbr>-PWD, no existe método interior, así que
+<code class="code docutils literal notranslate"><span class="pre">phase2</span></code> es una línea que sobra.</p>
 </div>
 <p>Con este archivo podremos hacer una prueba completa:</p>
 <div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="hll"><span class="gp">$ </span>eapol_test<span class="w"> </span>-stesting123<span class="w"> </span>-a127.0.0.1<span class="w"> </span>-c<span class="w"> </span>/tmp/eapoltest.conf
@@ -400,18 +408,101 @@ con nuestra configuración de autenticación:</p>
 </span></pre></div>
 </div>
 </section>
-<section id="conexiones-simultaneas">
-<h3><span class="section-number">9.6.3.2. </span>Conexiones simultáneas<a class="headerlink" href="#conexiones-simultaneas" title="Link to this heading">¶</a></h3>
+<section id="grupos">
+<h3><span class="section-number">9.6.3.2. </span>Grupos<a class="headerlink" href="#grupos" title="Link to this heading">¶</a></h3>
+<p>Los usuarios de RADIUS pueden pertenecer a grupos lo que permite establecer
+políticas sin tener que asignarlas individualmente a cada usuario.  Por ejemplo,
+podríamos distinguir entre el grupo <em>pringaos</em> y el grupo <em>privilegiaos</em>. Todos
+los usuario que pertenecen al primero puede tener una limitación horaria de 8:00
+a 12:00 sólo en días laborables y todos los del segundo una limitación de
+8:00-20:00 todos los días.</p>
+<p>En <code class="file docutils literal notranslate"><span class="pre">users</span></code> no podemos definir usuarios, pero sí si utilizamos <abbr title="Structured Query Language">SQL</abbr>:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"INSERT INTO radusergrpup (username, groupname, priority) VALUES ('cliente', 'pringaos', 1);"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">   </span><span class="p">|</span><span class="w"> </span>sqlite3<span class="w"> </span>/var/cache/radius/users-sqlite.db
+</pre></div>
+</div>
+<p>En este caso, hemos añadido (en la tabla <code class="docutils literal notranslate"><span class="pre">radusergroup</span></code> que es la apropiada)
+el usuario <em>cliente</em> al grupo <em>pringaos</em> con un orden de procesamiento de <strong>1</strong>.
+El grupo no se ha creado antes, porque no hay tabla dedicada a tal cosa. Por
+otro lado es importante entender qué es el orden de procesamiento, aunque el
+campo se llame prioridad.</p>
+<p>Cuando RADIUS evalúa un atributo, revisa primero si se asignó particularmente
+para el usuario y luego si se asignó para los grupos a los que pertenece en el
+orden de procesamiento que se definió al agregarlo al grupo<a class="footnote-reference brackets" href="#id15" id="id8" role="doc-noteref"><span class="fn-bracket">[</span>6<span class="fn-bracket">]</span></a>. Además, al
+darle valor a atributo se pueden usar dos operadores:</p>
+<ul class="simple">
+<li><p>El operador <code class="docutils literal notranslate"><span class="pre">:=</span></code> sobrescribe cualquier valor anterior definido.</p></li>
+<li><p>El operador <code class="docutils literal notranslate"><span class="pre">=</span></code> respeta cualquier valor anterior definido.</p></li>
+</ul>
+<p>Volveremos a esto con ejemplos, cuando sepamos cómo definir algunas
+limitaciones.</p>
+</section>
+<section id="limitaciones">
+<h3><span class="section-number">9.6.3.3. </span>Limitaciones<a class="headerlink" href="#limitaciones" title="Link to this heading">¶</a></h3>
+<p>Nos hemos circunscrito a definir usuarios válidos, pero un servidor RADIUS permite
+establecer distintas políticas que limiten el acceso como:</p>
+<ul class="simple">
+<li><p>Máximo número de conexiones simultáneas</p></li>
+<li><p>Máximo tiempo de uso diario o mensual.</p></li>
+<li><p>Máximo volumen de tráfico diario o mensual.</p></li>
+<li><p>Horario de acceso.</p></li>
+<li><p>Duración máxima de sesión.</p></li>
+</ul>
+<p>Obsérvese que podemos distinguir en estas limitaciones:</p>
+<ol class="loweralpha simple">
+<li><p>Accesos que, por haberse superado ya el límite, se sabe que se tienen
+que rechazar como lo son el horario de acceso, si accedemos fuera de él, o el
+número máximo de conexiones simultáneas, si ya las hemos alcanado. Estas
+limitaciones las infoma RADIUS enviando un paquete <code class="docutils literal notranslate"><span class="pre">Access-Reject</span></code>
+en vez de un paquete <code class="docutils literal notranslate"><span class="pre">Access-Access</span></code>.</p></li>
+<li><p>Accesos que aún no han alcanzado el límite, pero que lo alcazarán en el
+futuro, como lo son el horario de acceso, si accedemos dentro de él, la
+duración máxima de sesión, o el tiempo máximo de uso, si aún no lo hemos
+alcanzado. Estas limitaciones las informa RADIUS enviando un campo
+<code class="docutils literal notranslate"><span class="pre">Session-Timeout</span></code> en el paquete <code class="docutils literal notranslate"><span class="pre">Access-Access</span></code>, es decir, el servidor
+RADIUS informa al punto de acceso que debe aceptarse la conexión, pero le
+informa cuándo debe desconectar al cliente.</p></li>
+<li><p>Accesos, que aún no han alcanzado el límite, y que no puede estimarse cuándo
+se alcanzarán como el máximo volumen de tráfico. En estos caso, el servidor
+RADIUS informa al punto de acceso en el momento de sobrepasar el límite con
+un paquete <code class="docutils literal notranslate"><span class="pre">Disconnect-Request</span></code> (o <code class="docutils literal notranslate"><span class="pre">CoA-Request</span></code> si alcanzar el límite
+supone una modificación de las condiciones de conexion como disminuir la
+velocidad y no una desconexión).</p></li>
+</ol>
+<p>Además, según la información que necesite el servidor RADIUS podemos
+distinguir:</p>
+<ol class="loweralpha simple">
+<li><p>Limitaciones que pueden calcularse con el propio acceso, como el horario de
+acceso o la duración máxima de sesión.</p></li>
+<li><p>Limitaciones que exigen que el servidor RADIUS sea periódicamente informado
+por el punto de acceso como el número de conexiones simultáneas que exigen
+que el servidor sea informado de cuándo empieza o acaban las conexiones, o
+el volumen máximo de tráfico que requiere que se le informe del consumo. En
+estos casos, el servidor recibe esta información por un puerto distinto al
+que recibe las consultas sobre autenticación, el puerto de <em>accounting</em> que
+habitualmente es el <strong>1813</strong>.</p></li>
+</ol>
+<p>Todas estas disquisiciones son importantes porque dependiendo del <em>software</em> de
+que disponga el punto de acceso, se podrán implementar o no, ya que el hecho de
+que uno permita la autenticación con <abbr title="Wifi Protected Access">WPA</abbr>2-Enterprise, no supone que luego
+tenga en cuenta <code class="docutils literal notranslate"><span class="pre">Session-Timeout</span></code> o que tenga implementado el servicio que
+informa periódicamente al servidor a través del puerto de <em>accounting</em>. De
+hecho, si el punto de acceso, no nos da la posibilidad de definir este puerto,
+es casi seguro que no lo implementará.</p>
+<p>Dicho esto, comencemos con algunas configuraciones:</p>
+<p class="rubric">Horario de acceso</p>
+<p class="rubric">Duración máxima de sesión</p>
+<p class="rubric">Conexiones simultáneas</p>
 </section>
 <section id="ldap">
-<h3><span class="section-number">9.6.3.3. </span><abbr title="Lightweight Directory Access Protocol">LDAP</abbr><a class="headerlink" href="#ldap" title="Link to this heading">¶</a></h3>
+<h3><span class="section-number">9.6.3.4. </span><abbr title="Lightweight Directory Access Protocol">LDAP</abbr><a class="headerlink" href="#ldap" title="Link to this heading">¶</a></h3>
 <div class="admonition-todo admonition" id="id9">
 <p class="admonition-title">Por hacer</p>
 <p>Configurar <abbr title="Lightweight Directory Access Protocol">LDAP</abbr> como <em>backend</em> del servidor <abbr title="Remote Authentication Dial In User Service">RADIUS</abbr>.</p>
 </div>
 </section>
 <section id="pam">
-<h3><span class="section-number">9.6.3.4. </span><abbr title="Pluggable Authentication Modules">PAM</abbr><a class="headerlink" href="#pam" title="Link to this heading">¶</a></h3>
+<h3><span class="section-number">9.6.3.5. </span><abbr title="Pluggable Authentication Modules">PAM</abbr><a class="headerlink" href="#pam" title="Link to this heading">¶</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Advertencia</p>
 <p>La configuración propuesta es incompatible con cualquier otro
@@ -481,6 +572,11 @@ autosuficientes no pueden usarse en <abbr title="Wifi Protected Access">WPA</abb
 Criptografía (revise el <a class="reference internal" href="../01.cryto/index.html#crypto"><span class="std std-ref">apendice al respecto</span></a>, si no es así).
 En particular, estamos refiriéndonos al concepto de <a class="reference internal" href="../01.cryto/03.aplicaciones/01.certdig.html#pki"><span class="std std-ref">cadena de confianza</span></a></p>
 </aside>
+<aside class="footnote brackets" id="id15" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id8">6</a><span class="fn-bracket">]</span></span>
+<p>Si se agregó el usuario a dos grupos con el mismo orden de procesamiento,
+el comportamiento no está definido y es imprevisible.</p>
+</aside>
 </aside>
 </section>
 </section>
@@ -501,9 +597,10 @@ En particular, estamos refiriéndonos al concepto de <a class="reference interna
 <li><a class="reference internal" href="#autenticadores">9.6.2. Autenticadores</a></li>
 <li><a class="reference internal" href="#configuracion-adicional">9.6.3. Configuración adicional</a><ul>
 <li><a class="reference internal" href="#metodos-de-autenticacion">9.6.3.1. Métodos de autenticación</a></li>
-<li><a class="reference internal" href="#conexiones-simultaneas">9.6.3.2. Conexiones simultáneas</a></li>
-<li><a class="reference internal" href="#ldap">9.6.3.3. <abbr title="Lightweight Directory Access Protocol">LDAP</abbr></a></li>
-<li><a class="reference internal" href="#pam">9.6.3.4. <abbr title="Pluggable Authentication Modules">PAM</abbr></a></li>
+<li><a class="reference internal" href="#grupos">9.6.3.2. Grupos</a></li>
+<li><a class="reference internal" href="#limitaciones">9.6.3.3. Limitaciones</a></li>
+<li><a class="reference internal" href="#ldap">9.6.3.4. <abbr title="Lightweight Directory Access Protocol">LDAP</abbr></a></li>
+<li><a class="reference internal" href="#pam">9.6.3.5. <abbr title="Pluggable Authentication Modules">PAM</abbr></a></li>
 </ul>
 </li>
 </ul>
