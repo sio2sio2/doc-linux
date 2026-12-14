@@ -135,7 +135,8 @@ insertar registros en la tabla *radcheck*. Por ejemplo, esto::
       | sqlite3 /var/cache/radius/users-sqlite.db
 
 crea una credenciales *usuario/nolasabes*. Para comprobar que ha ido bien la
-configuración basta con ejecutar:
+configuración basta con ejecutar :command:`radtest` (incluido en el paquete
+:deb:`freeradius-tools`):
 
 .. _radius-check:
 
@@ -160,10 +161,27 @@ forma predeterminada es *testing123* para conexión local). Como las credenciale
 son válidas (las acabamos de introducir en la base de datos), el cliente debe
 recibir un :kbd:`Access-Accept`.
 
+Una alternativa es :command:`radclient`:
+
+.. code-block:: console
+   :emphasize-lines: 1,3
+
+   $ echo "User-Name=cliente,User-Password=nolasabes" | radclient localhost auth testing123 
+   Sent Access-Request Id 184 from 0.0.0.0:33957 to 127.0.0.1:1812 length 65
+   Received Access-Accept Id 184 from 127.0.0.1:1812 to 127.0.0.1:33957 length 38
+
+
 .. note:: Para depurar el funcionamiento, puede ejecutarse directamente el
    servicio con::
 
       # freeradius -X
+
+.. caution:: Estas pruebas nos permiten comprobar que el servidor RADIUS
+   funciona y nos autenticamos correctamente con los usuarios definidos, pero no
+   son una prueba completa de que un punto de acceso configurado con seguridad
+   |WPA|\ 2-Enterprise funcione. Esto es debido a que no implementan la
+   autenticación |EAP|, sino otras más simples como |PAP| (la predeterminada) o
+   |CHAP|. Véase :ref:`radius-auth`.
 
 .. _radius-pa:
 
@@ -189,6 +207,8 @@ donde hemos supuesto que nuestro servidor ocupa la |IP| *192.168.0.1*.
 Configuración adicional
 =======================
 Aparte de la configuración básica, pueden interesarnos otras funcionalidades.
+
+.. _radius-auth:
 
 Métodos de autenticación
 ------------------------
@@ -237,15 +257,15 @@ a. Autenticación sin túnel |TLS| como es el caso de |EAP|\ -PWD, que
    2. Método *interior*, que es el que posibilita la autenticación en sí con
       credenciales una vez que se estableció el tunel seguro. Si el exterior es
       |EAP|\ -\ |PEAP|, este método *interior* será |EAP| también forzosamente
-      (como |EAP|\ - |GTC|\ o |EAP|\ - mschapv2), pero si es |EAP|\ - |TTLS| no
-      tiene por qué y pueden existir otros métodos adicionales como |PAP|.
+      (como |EAP|\ - |GTC| o |EAP|\ - |MSCHAP|\ v2), pero si es |EAP|\ - |TTLS| no
+      tiene por qué y soporta otros métodos como |PAP| o |CHAP|\ [#]_.
 
 En consecuencia:
 
-* Sólo en este tercer caso tendremos que definir dos métodos (y el cliente de la
+* Sólo en el caso (a) no tendremos que definir ningún certificado.
+* Sólo en el caso (c) tendremos que definir dos métodos (y el cliente de la
   red wifi seleccionar los dos al establecer la conexión).
-* Sólo en el primer caso, no tendremos que definir ningún certificado.
-* Sólo en el segundo caso, tendremos que definir, además del de servidor, un
+* Sólo en el caso (b), tendremos que definir, además del de servidor, un
   certificado de cliente que cumple la función de la credenciales.
 
 Por último, es preciso afinar sobre :ref:`los certificados <cert-digital>`. Es
@@ -333,6 +353,41 @@ recomendable, pues:
 
 .. todo:: Hablar de los certificados y inner-tunnel
 
+.. _radius-eapol_test:
+
+.. rubric:: Comprobación
+
+Ya dejamos dicho que :ref:`radtest o radclient <radius-check>` no simulan por
+completo un cliente |WPA|\ 2-Enterprise, por lo que usarlos no nos asegura que
+la autenticación con un punto de acceso tenga éxito. Si queremos hacer una
+simulación completa, debemos utilizar :command:`eapol_test` incluido en el
+paquete :deb:`eapoltest`::
+
+   # apt install eapoltest
+
+A continuación toca crear un archivo (por ejemplo, :file:`/tmp/eapoltest.conf`)
+con nuestra configuración de autenticación:
+
+.. code-block:: ini
+
+   # /tmp/eapoltest.conf
+   network={
+       key_mgmt=WPA-EAP
+       eap=PEAP               # o TTLS
+       identity="cliente"
+       password="nolasabes"
+       phase2="auth=MSCHAPV2" # o GTC (o PAP o CHAP, si usamos EAP-TTLS)
+   }
+
+Con este archivo podremos hacer una prueba completa:
+
+.. code-block:: console
+   :emphasize-lines: 1,3
+
+   $ eapol_test -stesting123 -a127.0.0.1 -c /tmp/eapoltest.conf
+   [...]
+   SUCCESS
+
 Conexiones simultáneas
 ----------------------
 
@@ -393,11 +448,17 @@ PAM <pam>`.
 
 .. [#] Es una variante de un :ref:`intercambio Diffie-Hellman de clave elíptica
    efímero (ECDHE) <diffie-hellman>` en que el punto base de la curva no se
-   comparte públicamente entre ambos extremos, sino que es generado de forma
-   independiente en cada uno de ellos a partir de la contraseña de usuario y
-   algunos otros datos. El nombre de usuario sí viaja en claro. Si el cliente
-   no conoce la contraseña, entonce no podrá derivar correctamente el punto de
-   la curva y el intercambio de clavfe Diffie-Hellmann no tendrá éxito.
+   comparte públicamente entre ambos extremos (como el resto de parámetros),
+   sino que es generado de forma independiente en cada uno de ellos a partir de
+   la contraseña de usuario y algunos otros datos. El nombre de usuario sí viaja
+   en claro. Si el cliente no conoce la contraseña, entonce no podrá derivar
+   correctamente el punto de la curva y el intercambio de clave Diffie-Hellmann
+   no tendrá éxito.
+
+.. [#] |PAP| y |CHAP| son métodos que se bastan por sí solos para la autenticación
+   sin necesidad del túnel previo |TLS| (como podría serlo |EAP|\ -PWD. Pero
+   son obsoletos, inseguros y, sobretodo, no son |EAP|, por lo que como métodos
+   autosuficientes no pueden usarse en |WPA|\ 2-Enterprise.
 
 .. [#] Para entender apropiadamente todo esto debería tener algunas nociones de
    Criptografía (revise el :ref:`apendice al respecto <crypto>`, si no es así).
@@ -413,6 +474,8 @@ PAM <pam>`.
 .. |WPA| replace:: :abbr:`WPA (Wifi Protected Access)`
 .. |TTLS| replace:: :abbr:`TTLS (Tunneled Transport Layer Security)`
 .. |PAP| replace:: :abbr:`PAP (Password Authentication Protocol)`
+.. |CHAP| replace:: :abbr:`CHAP (Challenge Hansshake Authentication Protocol)`
+.. |MSCHAP| replace:: :abbr:`MSCHAP (MicroSoft CHAP)`
 .. |GTC| replace:: :abbr:`GTC (Generic Token Card)`
 .. |CA| replace:: :abbr:`CA (Certification Authority)`
 .. |UEM| replace:: :abbr:`UEM (Unified Enpoins Management)`
