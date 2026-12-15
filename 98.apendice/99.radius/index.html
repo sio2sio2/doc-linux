@@ -253,12 +253,56 @@ un punto de acceso.</p>
 <section id="configuracion-adicional">
 <h2><span class="section-number">9.6.3. </span>Configuración adicional<a class="headerlink" href="#configuracion-adicional" title="Link to this heading">¶</a></h2>
 <p>Aparte de la configuración básica, pueden interesarnos otras funcionalidades.</p>
+<section id="otras-fuentes-de-usuarios">
+<h3><span class="section-number">9.6.3.1. </span>Otras fuentes de usuarios<a class="headerlink" href="#otras-fuentes-de-usuarios" title="Link to this heading">¶</a></h3>
+<p>Además del archivo <code class="file docutils literal notranslate"><span class="pre">users</span></code> y las bases de datos relacionales, podemos
+definir otras fuentes para la obtención de usuarios y grupos:</p>
+<section id="ldap">
+<h4><span class="section-number">9.6.3.1.1. </span><abbr title="Lightweight Directory Access Protocol">LDAP</abbr><a class="headerlink" href="#ldap" title="Link to this heading">¶</a></h4>
+<div class="admonition-todo admonition" id="id4">
+<p class="admonition-title">Por hacer</p>
+<p>Configurar <abbr title="Lightweight Directory Access Protocol">LDAP</abbr> como <em>backend</em> del servidor <abbr title="Remote Authentication Dial In User Service">RADIUS</abbr>.</p>
+</div>
+</section>
+<section id="pam">
+<h4><span class="section-number">9.6.3.1.2. </span><abbr title="Pluggable Authentication Modules">PAM</abbr><a class="headerlink" href="#pam" title="Link to this heading">¶</a></h4>
+<div class="admonition warning">
+<p class="admonition-title">Advertencia</p>
+<p>La configuración propuesta es incompatible con cualquier otro
+<em>backend</em> para almacenar usuarios, por lo que, si usamos esta autenticación,
+deberemos renunciar a cualquier otro <em>backend</em>.</p>
+</div>
+<p>La autenticación con <abbr title="Pluggable Authentication Modules">PAM</abbr>, que no está recomendada por los desarrolladores
+exige:</p>
+<ol class="arabic">
+<li><p>Que el usuario <em>freeradius</em> pertenezca al grupo <em>shadow</em>, lo cual ya
+previene la instalación del paquete.</p></li>
+<li><p>Que se incluya en <code class="file docutils literal notranslate"><span class="pre">users</span></code> la línea:</p>
+<div class="highlight-docker notranslate"><div class="highlight"><pre><span></span>DEFAULT<span class="w">     </span>Auth-Type<span class="o">=</span>Pam
+</pre></div>
+</div>
+</li>
+<li><p>Que habilitemos el módulo de modo semejante a como hicimos con <em>sql</em>:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span><span class="nb">cd</span><span class="w"> </span>/etc/freeradius/3.0/mods-enabled
+<span class="gp"># </span>ln<span class="w"> </span>-s<span class="w"> </span>../mods-available/pam
+</pre></div>
+</div>
+</li>
+<li><p>Que descomentemos en <code class="file docutils literal notranslate"><span class="pre">sites-enabled/default</span></code> y
+<code class="file docutils literal notranslate"><span class="pre">sites-enabled/inner-tunnel</span></code> la línea referente a <abbr title="Pluggable Authentication Modules">PAM</abbr>.</p></li>
+</ol>
+<p>Para comprobar la autenticación <strong class="program">freeradius</strong> usa el servicio de <abbr title="Pluggable Authentication Modules">PAM</abbr>
+<em>radiusd</em> que ya viene preparado en el paquete. Para cualquier modificación del
+comportamiento predefinido, deberemos tener conocimientos de <a class="reference internal" href="../../04.servidor/09.autenticacion/index.html#pam"><span class="std std-ref">cómo funciona
+PAM</span></a>.</p>
+</section>
+</section>
 <section id="metodos-de-autenticacion">
-<span id="radius-auth"></span><h3><span class="section-number">9.6.3.1. </span>Métodos de autenticación<a class="headerlink" href="#metodos-de-autenticacion" title="Link to this heading">¶</a></h3>
+<span id="radius-auth"></span><h3><span class="section-number">9.6.3.2. </span>Métodos de autenticación<a class="headerlink" href="#metodos-de-autenticacion" title="Link to this heading">¶</a></h3>
 <p>Los servidores <abbr title="Remote Authentication Dial In User Service">RADIUS</abbr> permiten distintos mecanismos de autenticación. Por eso,
 al conectarmos usando <abbr title="Wifi Protected Access">WPA</abbr>2-Enterprise desde un cliente (un móvil, un
 portátil) debemos eligir cómo se lleva a cabo el acceso:</p>
-<img alt="../../_images/android-wifi-conf.png" src="../../_images/android-wifi-conf.png" />
+<img alt="../../_images/android-wifi-conf.png" id="android-wifi-conf" src="../../_images/android-wifi-conf.png" />
 <p>Esta autenticación debe estar configurada en el servidor, ya que el punto de
 acceso es un mero intermediario en la negociación. Sin embargo, en la
 configuración expuesta hasta ahora no hemos hecho referencia a ello. Toca
@@ -266,19 +310,19 @@ hacerlo ahora.</p>
 <p class="rubric">Un poco de teoría</p>
 <p>Antes de meternos en harina es preciso entender cómo es la autenticación. La
 autenticación en <abbr title="Wifi Protected Access">WPA</abbr>2-Enterprise es <abbr title="Extensible Authentication Protocol">EAP</abbr> y existen tres posibilidades:</p>
-<ol class="loweralpha simple" id="dragonfly">
+<ol class="loweralpha" id="dragonfly">
 <li><p>Autenticación sin túnel <abbr title="Transport Layer Security">TLS</abbr> como es el caso de <abbr title="Extensible Authentication Protocol">EAP</abbr>-PWD, que
 logra la autenticación del cliente y la clave de sesión mediante el
-intercambio <em>Dragonfly</em><a class="footnote-reference brackets" href="#id12" id="id4" role="doc-noteref"><span class="fn-bracket">[</span>3<span class="fn-bracket">]</span></a> . Otro caso es el de <abbr title="Extensible Authentication Protocol">EAP</abbr>- SIM en
+intercambio <em>Dragonfly</em><a class="footnote-reference brackets" href="#id12" id="id5" role="doc-noteref"><span class="fn-bracket">[</span>3<span class="fn-bracket">]</span></a> . Otro caso es el de <abbr title="Extensible Authentication Protocol">EAP</abbr>- SIM en
 que servidor y cliente ya disponen de una clave simétrica predefinida en
 ambos extremos.</p></li>
 <li><p>Autenticación con túnel <abbr title="Transport Layer Security">TLS</abbr> que usa certificados tanto en el servidor como
 en el cliente como es el caso de <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Transport Layer Security">TLS</abbr>. En este caso, no hay
 credenciales de cliente, ya que los clientes se autentican a través de
-certificados. Esto no quiere decir que no existan usuarios. Pueden existir,
-puesto que puede interesarnos definir políticas personales de acceso para
-cada uno de ellos, pero la autenticación es con el certificado del cliente y
-la identidad del propietario del certificado se lleva a cabo mediante algún
+certificados. Esto no quiere decir que no existan usuarios. Existen, puesto
+que puede interesarnos definir políticas personales de acceso para cada uno
+de ellos, pero la autenticación es con el certificado del cliente y la
+identidad del propietario del certificado se lleva a cabo mediante algún
 campo de éste como el <code class="docutils literal notranslate"><span class="pre">CN:</span></code>.</p></li>
 <li><p>Autenticación con túnel <abbr title="Transport Layer Security">TLS</abbr>, pero sólo el servidor tiene certificado. El
 cliente sí tiene credenciales de acceso y esto exige, una vez que se ha
@@ -292,8 +336,16 @@ túnel. Es el caso de <abbr title="Extensible Authentication Protocol">EAP</abbr
 credenciales una vez que se estableció el tunel seguro. Si el exterior es
 <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr>, este método <em>interior</em> será <abbr title="Extensible Authentication Protocol">EAP</abbr> también forzosamente
 (como <abbr title="Extensible Authentication Protocol">EAP</abbr>- <abbr title="Generic Token Card">GTC</abbr> o <abbr title="Extensible Authentication Protocol">EAP</abbr>- <abbr title="MicroSoft CHAP">MSCHAP</abbr>v2), pero si es <abbr title="Extensible Authentication Protocol">EAP</abbr>- <abbr title="Tunneled Transport Layer Security">TTLS</abbr> no
-tiene por qué y soporta otros métodos como <abbr title="Password Authentication Protocol">PAP</abbr> o <abbr title="Challenge Hansshake Authentication Protocol">CHAP</abbr><a class="footnote-reference brackets" href="#id13" id="id5" role="doc-noteref"><span class="fn-bracket">[</span>4<span class="fn-bracket">]</span></a>.</p></li>
+tiene por qué y soporta otros métodos como <abbr title="Password Authentication Protocol">PAP</abbr> o <abbr title="Challenge Hansshake Authentication Protocol">CHAP</abbr><a class="footnote-reference brackets" href="#id13" id="id6" role="doc-noteref"><span class="fn-bracket">[</span>4<span class="fn-bracket">]</span></a>.</p></li>
 </ol>
+<div class="admonition note">
+<p class="admonition-title">Nota</p>
+<p>La <a class="reference internal" href="#android-wifi-conf"><span class="std std-ref">captura que muestra la conexión con un sistema Android</span></a> muestra una conexión con este tipo de autenticación.
+En ella, la <em>identidad anónima</em> es el usuario que se usa para establecer
+el túnel <abbr title="Transport Layer Security">TLS</abbr>, y no el usuario de autenticación. Por lo general, no tiene
+importancia y vale con <em>anonymous</em>, aunque el servidor RADIUS puede
+establecer filtros o forzar a que tenga un valor determinado.</p>
+</div>
 </li>
 </ol>
 <p>En consecuencia:</p>
@@ -309,7 +361,7 @@ obvio que deben ser certificados confiables: los clientes deben confiar en que e
 certificado del servidor no sea fraudulento, y el servidor debe confiar en los
 certificados que identifican al cliente. Ello implica que deben estar firmados
 por alguna <abbr title="Certification Authority">CA</abbr> raíz en la que confíen directamente o a través de una autoridad
-intermedia<a class="footnote-reference brackets" href="#id14" id="id6" role="doc-noteref"><span class="fn-bracket">[</span>5<span class="fn-bracket">]</span></a>, lo cual implica que el certificado de ésta deba estar
+intermedia<a class="footnote-reference brackets" href="#id14" id="id7" role="doc-noteref"><span class="fn-bracket">[</span>5<span class="fn-bracket">]</span></a>, lo cual implica que el certificado de ésta deba estar
 instalado en sus sistemas operativos.</p>
 <p>La dificultad es que los certificados públicos de las <abbr title="Certification Authority">CA</abbr> reconocidas no se
 suelen emitir para estas tareas de autenticación con <abbr title="Extensible Authentication Protocol">EAP</abbr>, por lo que se usa
@@ -388,7 +440,7 @@ líneas:</p>
 <p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Transport Layer Security">TLS</abbr></p>
 <p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Generic Token Card">GTC</abbr></p>
 <p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="MicroSoft CHAP">MSCHAP</abbr>v2</p>
-<div class="admonition-todo admonition" id="id7">
+<div class="admonition-todo admonition" id="id8">
 <p class="admonition-title">Por hacer</p>
 <p>Hablar de los certificados e inner-tunnel</p>
 </div>
@@ -425,7 +477,7 @@ con nuestra configuración de autenticación:</p>
 </div>
 </section>
 <section id="grupos">
-<h3><span class="section-number">9.6.3.2. </span>Grupos<a class="headerlink" href="#grupos" title="Link to this heading">¶</a></h3>
+<h3><span class="section-number">9.6.3.3. </span>Grupos<a class="headerlink" href="#grupos" title="Link to this heading">¶</a></h3>
 <p>Los usuarios de RADIUS pueden pertenecer a grupos lo que permite establecer
 políticas sin tener que asignarlas individualmente a cada usuario.  Por ejemplo,
 podríamos distinguir entre el grupo <em>pringaos</em> y el grupo <em>privilegiaos</em>. Todos
@@ -444,7 +496,7 @@ otro lado es importante entender qué es el orden de procesamiento, aunque el
 campo se llame prioridad.</p>
 <p>Cuando RADIUS evalúa un atributo, revisa primero si se asignó particularmente
 para el usuario y luego si se asignó para los grupos a los que pertenece en el
-orden de procesamiento que se definió al agregarlo al grupo<a class="footnote-reference brackets" href="#id15" id="id8" role="doc-noteref"><span class="fn-bracket">[</span>6<span class="fn-bracket">]</span></a>. Además, al
+orden de procesamiento que se definió al agregarlo al grupo<a class="footnote-reference brackets" href="#id15" id="id9" role="doc-noteref"><span class="fn-bracket">[</span>6<span class="fn-bracket">]</span></a>. Además, al
 darle valor a atributo se pueden usar dos operadores:</p>
 <ul class="simple">
 <li><p>El operador <code class="docutils literal notranslate"><span class="pre">:=</span></code> sobrescribe cualquier valor anterior definido.</p></li>
@@ -465,7 +517,7 @@ una restricción particular sobre lo mismo, puesto el grupo se evalúa después.
 </div>
 </section>
 <section id="limitaciones">
-<h3><span class="section-number">9.6.3.3. </span>Limitaciones<a class="headerlink" href="#limitaciones" title="Link to this heading">¶</a></h3>
+<h3><span class="section-number">9.6.3.4. </span>Limitaciones<a class="headerlink" href="#limitaciones" title="Link to this heading">¶</a></h3>
 <p>Nos hemos circunscrito a definir usuarios válidos, pero un servidor RADIUS permite
 establecer distintas políticas que limiten el acceso como:</p>
 <ul class="simple">
@@ -755,45 +807,6 @@ intentar conectarnos por tercera vez, deberíamos recibir un <code class="docuti
 </div>
 <p>Ahora la conexión se ha cerrado, por lo que vuelve a existir la posibilidad de
 que el cliente se conecte.</p>
-</section>
-<section id="ldap">
-<h3><span class="section-number">9.6.3.4. </span><abbr title="Lightweight Directory Access Protocol">LDAP</abbr><a class="headerlink" href="#ldap" title="Link to this heading">¶</a></h3>
-<div class="admonition-todo admonition" id="id9">
-<p class="admonition-title">Por hacer</p>
-<p>Configurar <abbr title="Lightweight Directory Access Protocol">LDAP</abbr> como <em>backend</em> del servidor <abbr title="Remote Authentication Dial In User Service">RADIUS</abbr>.</p>
-</div>
-</section>
-<section id="pam">
-<h3><span class="section-number">9.6.3.5. </span><abbr title="Pluggable Authentication Modules">PAM</abbr><a class="headerlink" href="#pam" title="Link to this heading">¶</a></h3>
-<div class="admonition warning">
-<p class="admonition-title">Advertencia</p>
-<p>La configuración propuesta es incompatible con cualquier otro
-<em>backend</em> para almacenar usuarios, por lo que, si usamos esta autenticación,
-deberemos renunciar a cualquier otro <em>backend</em>.</p>
-</div>
-<p>La autenticación con <abbr title="Pluggable Authentication Modules">PAM</abbr>, que no está recomendada por los desarrolladores
-exige:</p>
-<ol class="arabic">
-<li><p>Que el usuario <em>freeradius</em> pertenezca al grupo <em>shadow</em>, lo cual ya
-previene la instalación del paquete.</p></li>
-<li><p>Que se incluya en <code class="file docutils literal notranslate"><span class="pre">users</span></code> la línea:</p>
-<div class="highlight-docker notranslate"><div class="highlight"><pre><span></span>DEFAULT<span class="w">     </span>Auth-Type<span class="o">=</span>Pam
-</pre></div>
-</div>
-</li>
-<li><p>Que habilitemos el módulo de modo semejante a como hicimos con <em>sql</em>:</p>
-<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span><span class="nb">cd</span><span class="w"> </span>/etc/freeradius/3.0/mods-enabled
-<span class="gp"># </span>ln<span class="w"> </span>-s<span class="w"> </span>../mods-available/pam
-</pre></div>
-</div>
-</li>
-<li><p>Que descomentemos en <code class="file docutils literal notranslate"><span class="pre">sites-enabled/default</span></code> y
-<code class="file docutils literal notranslate"><span class="pre">sites-enabled/inner-tunnel</span></code> la línea referente a <abbr title="Pluggable Authentication Modules">PAM</abbr>.</p></li>
-</ol>
-<p>Para comprobar la autenticación <strong class="program">freeradius</strong> usa el servicio de <abbr title="Pluggable Authentication Modules">PAM</abbr>
-<em>radiusd</em> que ya viene preparado en el paquete. Para cualquier modificación del
-comportamiento predefinido, deberemos tener conocimientos de <a class="reference internal" href="../../04.servidor/09.autenticacion/index.html#pam"><span class="std std-ref">cómo funciona
-PAM</span></a>.</p>
 <p class="rubric">Notas al pie</p>
 <aside class="footnote-list brackets">
 <aside class="footnote brackets" id="id10" role="doc-footnote">
@@ -811,7 +824,7 @@ instalado el cliente <a class="extlink-deb reference external" href="https://pac
 registrar los usuarios.</p>
 </aside>
 <aside class="footnote brackets" id="id12" role="doc-footnote">
-<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id4">3</a><span class="fn-bracket">]</span></span>
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id5">3</a><span class="fn-bracket">]</span></span>
 <p>Es una variante de un <a class="reference internal" href="../01.cryto/02.algo.html#diffie-hellman"><span class="std std-ref">intercambio Diffie-Hellman de clave elíptica
 efímero (ECDHE)</span></a> en que el punto base de la curva no se
 comparte públicamente entre ambos extremos (como el resto de parámetros),
@@ -822,20 +835,20 @@ correctamente el punto de la curva y el intercambio de clave Diffie-Hellmann
 no tendrá éxito.</p>
 </aside>
 <aside class="footnote brackets" id="id13" role="doc-footnote">
-<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id5">4</a><span class="fn-bracket">]</span></span>
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id6">4</a><span class="fn-bracket">]</span></span>
 <p><abbr title="Password Authentication Protocol">PAP</abbr> y <abbr title="Challenge Hansshake Authentication Protocol">CHAP</abbr> son métodos que se bastan por sí solos para la autenticación
 sin necesidad del túnel previo <abbr title="Transport Layer Security">TLS</abbr> (como podría serlo <abbr title="Extensible Authentication Protocol">EAP</abbr>-PWD. Pero
 son obsoletos, inseguros y, sobretodo, no son <abbr title="Extensible Authentication Protocol">EAP</abbr>, por lo que como métodos
 autosuficientes no pueden usarse en <abbr title="Wifi Protected Access">WPA</abbr>2-Enterprise.</p>
 </aside>
 <aside class="footnote brackets" id="id14" role="doc-footnote">
-<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id6">5</a><span class="fn-bracket">]</span></span>
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id7">5</a><span class="fn-bracket">]</span></span>
 <p>Para entender apropiadamente todo esto debería tener algunas nociones de
 Criptografía (revise el <a class="reference internal" href="../01.cryto/index.html#crypto"><span class="std std-ref">apendice al respecto</span></a>, si no es así).
 En particular, estamos refiriéndonos al concepto de <a class="reference internal" href="../01.cryto/03.aplicaciones/01.certdig.html#pki"><span class="std std-ref">cadena de confianza</span></a></p>
 </aside>
 <aside class="footnote brackets" id="id15" role="doc-footnote">
-<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id8">6</a><span class="fn-bracket">]</span></span>
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id9">6</a><span class="fn-bracket">]</span></span>
 <p>Si se agregó el usuario a dos grupos con el mismo orden de procesamiento,
 el comportamiento no está definido y es imprevisible.</p>
 </aside>
@@ -858,11 +871,14 @@ el comportamiento no está definido y es imprevisible.</p>
 <li><a class="reference internal" href="#configuracion-basica">9.6.1. Configuración básica</a></li>
 <li><a class="reference internal" href="#autenticadores">9.6.2. Autenticadores</a></li>
 <li><a class="reference internal" href="#configuracion-adicional">9.6.3. Configuración adicional</a><ul>
-<li><a class="reference internal" href="#metodos-de-autenticacion">9.6.3.1. Métodos de autenticación</a></li>
-<li><a class="reference internal" href="#grupos">9.6.3.2. Grupos</a></li>
-<li><a class="reference internal" href="#limitaciones">9.6.3.3. Limitaciones</a></li>
-<li><a class="reference internal" href="#ldap">9.6.3.4. <abbr title="Lightweight Directory Access Protocol">LDAP</abbr></a></li>
-<li><a class="reference internal" href="#pam">9.6.3.5. <abbr title="Pluggable Authentication Modules">PAM</abbr></a></li>
+<li><a class="reference internal" href="#otras-fuentes-de-usuarios">9.6.3.1. Otras fuentes de usuarios</a><ul>
+<li><a class="reference internal" href="#ldap">9.6.3.1.1. <abbr title="Lightweight Directory Access Protocol">LDAP</abbr></a></li>
+<li><a class="reference internal" href="#pam">9.6.3.1.2. <abbr title="Pluggable Authentication Modules">PAM</abbr></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#metodos-de-autenticacion">9.6.3.2. Métodos de autenticación</a></li>
+<li><a class="reference internal" href="#grupos">9.6.3.3. Grupos</a></li>
+<li><a class="reference internal" href="#limitaciones">9.6.3.4. Limitaciones</a></li>
 </ul>
 </li>
 </ul>
