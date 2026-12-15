@@ -156,7 +156,18 @@ base de datos:</p>
 </pre></div>
 </div>
 <p>pero no necesitamos crearla, porque el servidor lo hará por nosotros cuando lo
-reiniciemos:</p>
+reiniciemos. Además convendría comprobar que dentro del bloque <code class="docutils literal notranslate"><span class="pre">authorize</span></code> del
+archivo <code class="file docutils literal notranslate"><span class="pre">sites-enabled/default</span></code> se encuentra el módulo listado:</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>authorize {
+   # [...]
+<span class="hll">   -sql
+</span>   # [...]
+}
+</pre></div>
+</div>
+<p>El signo «-» significa que el módulo es opcional y el servidor tolerará que ese
+módulo no esté habilitado. Por eso, el servicio funcionaba antes de que hayamos
+habilitado <code class="docutils literal notranslate"><span class="pre">sql</span></code>. Por último, reiniciamos:</p>
 <div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span>invoke-rc.d<span class="w"> </span>freeradius<span class="w"> </span>restart
 </pre></div>
 </div>
@@ -331,10 +342,10 @@ los métodos que basados en túneles <abbr title="Transport Layer Security">TLS<
 <p>Observando ese archivo podemos ver qué métodos de autenticación <abbr title="Extensible Authentication Protocol">EAP</abbr>
 soportamos:</p>
 <dl>
-<dt><abbr title="Extensible Authentication Protocol">EAP</abbr>-MD5</dt><dd><p>Es un mecanismo obsoleto e inseguro, que se basa en que el servidor envía una
-<em>salt</em> aleatorio al cliente y éste para autenticarse calcula el <em>hash</em> de esa
-sal y la contraseña de usuario, mientras que la identidad suele ir en claro.
-No es nada recomendable, porque MD5 está roto y, además, un atacante
+<dt><abbr title="Extensible Authentication Protocol">EAP</abbr>-MD5</dt><dd><p>Es un mecanismo <strong>obsoleto e inseguro</strong>, que se basa en que el servidor envía
+una <em>salt</em> aleatorio al cliente y éste para autenticarse calcula el <em>hash</em> de
+esa sal y la contraseña de usuario, mientras que la identidad suele ir en
+claro.  No es nada recomendable, porque MD5 está roto y, además, un atacante
 malicioso puede capturar la <em>salt</em>, el <em>hash</em> de respuesta e intentar hacer
 ataques de fuerza bruta con diccionario para intentar obtener la contraseña.
 Por eso convendría desterrarlo de nuesta configuración. Para empezar es el
@@ -372,9 +383,14 @@ líneas:</p>
 </div>
 </dd>
 </dl>
+<p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr></p>
+<p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Tunneled Transport Layer Security">TTLS</abbr></p>
+<p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Transport Layer Security">TLS</abbr></p>
+<p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Generic Token Card">GTC</abbr></p>
+<p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="MicroSoft CHAP">MSCHAP</abbr>v2</p>
 <div class="admonition-todo admonition" id="id7">
 <p class="admonition-title">Por hacer</p>
-<p>Hablar de los certificados y inner-tunnel</p>
+<p>Hablar de los certificados e inner-tunnel</p>
 </div>
 <p class="rubric" id="radius-eapol-test">Comprobación</p>
 <p>Ya dejamos dicho que <a class="reference internal" href="#radius-check"><span class="std std-ref">radtest o radclient</span></a> no simulan por
@@ -417,8 +433,8 @@ los usuario que pertenecen al primero puede tener una limitación horaria de 8:0
 a 12:00 sólo en días laborables y todos los del segundo una limitación de
 8:00-20:00 todos los días.</p>
 <p>En <code class="file docutils literal notranslate"><span class="pre">users</span></code> no podemos definir usuarios, pero sí si utilizamos <abbr title="Structured Query Language">SQL</abbr>:</p>
-<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"INSERT INTO radusergrpup (username, groupname, priority) VALUES ('cliente', 'pringaos', 1);"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">   </span><span class="p">|</span><span class="w"> </span>sqlite3<span class="w"> </span>/var/cache/radius/users-sqlite.db
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">radusergrpup</span><span class="w"> </span><span class="p">(</span><span class="n">username</span><span class="p">,</span><span class="w"> </span><span class="n">groupname</span><span class="p">,</span><span class="w"> </span><span class="n">priority</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'cliente'</span><span class="p">,</span><span class="w"> </span><span class="s1">'pringaos'</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">);</span>
 </pre></div>
 </div>
 <p>En este caso, hemos añadido (en la tabla <code class="docutils literal notranslate"><span class="pre">radusergroup</span></code> que es la apropiada)
@@ -436,6 +452,12 @@ darle valor a atributo se pueden usar dos operadores:</p>
 </ul>
 <p>Volveremos a esto con ejemplos, cuando sepamos cómo definir algunas
 limitaciones.</p>
+<div class="admonition note">
+<p class="admonition-title">Nota</p>
+<p>Téngase en cuenta que si para un grupo se ha definido una restricción
+con <code class="docutils literal notranslate"><span class="pre">:=</span></code> y un usuario pertenece a ese grupo, ya no se podrá definir para él
+una restricción particular sobre lo mismo, puesto el grupo se evalúa después.</p>
+</div>
 </section>
 <section id="limitaciones">
 <h3><span class="section-number">9.6.3.3. </span>Limitaciones<a class="headerlink" href="#limitaciones" title="Link to this heading">¶</a></h3>
@@ -491,7 +513,155 @@ hecho, si el punto de acceso, no nos da la posibilidad de definir este puerto,
 es casi seguro que no lo implementará.</p>
 <p>Dicho esto, comencemos con algunas configuraciones:</p>
 <p class="rubric">Horario de acceso</p>
+<p>La limitación por horario se basa en el atributo <code class="docutils literal notranslate"><span class="pre">Login-Time</span></code> y el módulo:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>readlink<span class="w"> </span>mods-enabled/logintime
+<span class="go">../mods-available/logintime</span>
+</pre></div>
+</div>
+<p>que en principio debería estar ya habilitado. Si echamos un vistazo a ese
+archivo veremos que se ha establecido 1 minuto (60 segundos) como el tiempo
+mínimo que debe quedar a la franja horaria para que se acepte la conexión:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>cat<span class="w"> </span>mods-enabled/logintime
+<span class="go">logintime {</span>
+<span class="gp">   # </span><span class="o">[</span>...<span class="o">]</span>
+<span class="hll"><span class="go">   minimum_timeout = 60</span>
+</span><span class="go">}</span>
+</pre></div>
+</div>
+<p>Además, debemos asegurarnos de que en el bloque <code class="docutils literal notranslate"><span class="pre">authorize</span></code> del archivo
+<code class="file docutils literal notranslate"><span class="pre">sites-enabled/default</span></code> se encuentra incluido el módulo:</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>authorize {
+   # [...]
+   -sql
+   # [...]
+<span class="hll">   logintime
+</span>   # [...]
+}
+</pre></div>
+</div>
+<p>Como se ve, el módulo debe estar listado despues de <code class="docutils literal notranslate"><span class="pre">sql</span></code>. Hasta aquí nos
+hemos limitado a comprobar que nuestro servidor está preparado para atender las
+limitaciones de horario que definamos. Además, tenemos que tener presente que
+estas limitaciones están referidas a la hora local del servidor RADIUS por lo
+que conviene que esta hora coincida con la del punto de acceso y los clientes
+que se conectan.</p>
+<p>Nos queda por último saber cómo definir los horarios válidos de acceso. Las
+reglas son sencillas:</p>
+<ul class="simple">
+<li><p>Para los días se puede usar <em>Mo</em>, <em>Tu</em>, <em>We</em>, <em>Th</em>, <em>Fr</em>, <em>Sa</em>, <em>Su</em>, <em>Wk</em>
+(días laborables de lunes a viernes) y <em>Any</em> o <em>Al</em> (cualquier día).</p></li>
+<li><p>Junto al día se añade el horario en la forma hhmm-hhmm. Por ejemplo, <code class="docutils literal notranslate"><span class="pre">0800-1450</span></code>.
+Es válido que el primer momento sea mayor que el segundo (p. ej.
+<code class="docutils literal notranslate"><span class="pre">1450-0800</span></code>) lo cual significa desde el comienzo del día al segundo momento
+y dese el primer momento al final del día (o sea, <code class="docutils literal notranslate"><span class="pre">0000-0800</span></code> y
+<code class="docutils literal notranslate"><span class="pre">1450-2359</span></code>), o si se prefiere entender de otro modo, cualquier horario
+excepto el expresado (es decir, en todo momento excepto de <code class="docutils literal notranslate"><span class="pre">0801-1449</span></code>).
+Además, un día sin horario significa todo el día.</p></li>
+<li><p>Se pueden indicar varios horarios separando por comas.</p></li>
+</ul>
+<p>Ejemplos:</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">Login-Time</span> <span class="pre">=</span> <span class="pre">Wk0815-1445</span></code></dt><dd><p>Cualquier día laborable entre las ocho y cuarto y las tres menos cuarto.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">Login-Time</span> <span class="pre">=</span> <span class="pre">Wk1445-0815,Sa,Su0800-1400</span></code></dt><dd><p>Cualquier día laborable en cualquier horario excepto las mañanas entre las
+ocho y dieciséis y las tres menos catorce minutos, todo el día del sábado y
+las mañanas de los domingos de ocho a dos.</p>
+</dd>
+</dl>
+<p>¿Cómo establecemos estas restricciones? Para un usuario hay que escribir en la
+tabla <em>radcheck</em>:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">radcheck</span><span class="w"> </span><span class="p">(</span><span class="n">username</span><span class="p">,</span><span class="w"> </span><span class="n">attribute</span><span class="p">,</span><span class="w"> </span><span class="n">op</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'cliente'</span><span class="p">,</span><span class="w"> </span><span class="s1">'Login-Time'</span><span class="p">,</span><span class="w"> </span><span class="s1">':='</span><span class="p">,</span><span class="w"> </span><span class="s1">'Wk1445-0815,Sa,Su0800-1400'</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>Y para un grupo en la tabla <em>radgroupcheck</em>:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">radgroupcheck</span><span class="w"> </span><span class="p">(</span><span class="n">groupname</span><span class="p">,</span><span class="w"> </span><span class="n">attribute</span><span class="p">,</span><span class="w"> </span><span class="n">op</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'pringaos'</span><span class="p">,</span><span class="w"> </span><span class="s1">'Login-Time'</span><span class="p">,</span><span class="w"> </span><span class="s1">'='</span><span class="p">,</span><span class="w"> </span><span class="s1">'Wk0815-1445'</span><span class="p">);</span>
+</pre></div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Nota</p>
+<p>Obsérvese que si <em>cliente</em> pertenece al grupo <em>pringaos</em>, prevalece su
+horario de acceso particular, cosa que no habría ocurrido si hubiéramos usado
+<code class="docutils literal notranslate"><span class="pre">:=</span></code> para definir la limitación del grupo.</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Nota</p>
+<p>Esta restricción también puede definirse exclusivamente para usuarios
+de modo muy sencillo en <code class="file docutils literal notranslate"><span class="pre">users</span></code> en la línea en la que se define el
+usuario:</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>usuario1     Cleartext-Password := "contraseña1", Login-Time := 'Wk1445-0815,Sa,Su0800-1400'
+</pre></div>
+</div>
+</div>
+<p>Ahora hagamos <a class="reference internal" href="#radius-check"><span class="std std-ref">comprobaciones con radtest</span></a>. Dentro del
+horario válido debemos obtener:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>radtest<span class="w"> </span>cliente<span class="w"> </span>nolasabes<span class="w"> </span>localhost<span class="w"> </span><span class="m">10</span><span class="w"> </span>testing123
+<span class="hll"><span class="go">Sent Access-Request Id 147 from 0.0.0.0:51351 to 127.0.0.1:1812 length 77</span>
+</span><span class="go">     User-Name = "cliente"</span>
+<span class="go">     User-Password = "nolasabes"</span>
+<span class="go">     NAS-IP-Address = 127.0.1.1</span>
+<span class="go">     NAS-Port = 10</span>
+<span class="go">     Message-Authenticator = 0x00</span>
+<span class="go">     Cleartext-Password = "nolasabes"</span>
+<span class="hll"><span class="go">Received Access-Accept Id 147 from 127.0.0.1:1812 to 127.0.0.1:51351 length 44</span>
+</span><span class="go">     Message-Authenticator = 0xf0828a8760d25700db35a6d60ddffbcc</span>
+<span class="hll"><span class="go">     Session-Timeout = 15720</span>
+</span></pre></div>
+</div>
+<p>Fuera del horario, en cambio obtendremos un <code class="docutils literal notranslate"><span class="pre">Access-Reject</span></code>.</p>
+<div class="admonition tip">
+<p class="admonition-title">Truco</p>
+<p>Para hacer pruebas en distinto horario. Podemos instalar <a class="extlink-deb reference external" href="https://packages.debian.org/stable/faketime">faketime</a> y
+arrancar manualmente <strong class="command">freeradius</strong> haciéndole creer que trabaja a
+distintas horas y días:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span>faketime<span class="w"> </span><span class="s1">'15:00'</span><span class="w"> </span>freeradius<span class="w"> </span>-X
+<span class="gp"># </span>faketime<span class="w"> </span><span class="s1">'next Sunday 14:45'</span><span class="w"> </span>freeradius<span class="w"> </span>-X
+</pre></div>
+</div>
+</div>
+<div class="admonition caution">
+<p class="admonition-title">Prudencia</p>
+<p>Si realiza las pruebas con un punto de acceso y un dispositivo
+móvil, tenga presente que en el estándar 802.11i se considera el cacheo de la
+<abbr title="Pairwise Master Key">PMK</abbr> (una clave maestra de sesión) para acelerar la autenticación. Por ese
+motivo, si prueba a conectar y tiene éxito, y luego introduce una limitación
+para que falle el acceso y vuelve a probar, seguirá conectado, aunque ya no
+debiera hacerlo. Para eliminar este cacheo, puede simplemente olvidar la
+conexión en su dispositivo móvil y volver a configurarla.</p>
+</div>
 <p class="rubric">Duración máxima de sesión</p>
+<p>Esta limitación es muy sencilla, ya que no necesita más que definir directamente
+el atributo <code class="docutils literal notranslate"><span class="pre">Session-Timeout</span></code>. Por tanto, podemos hacer lo siguiente:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="c1">-- Limitación para usuario: 2 minutos</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">radreply</span><span class="w"> </span><span class="p">(</span><span class="n">username</span><span class="p">,</span><span class="w"> </span><span class="n">attribute</span><span class="p">,</span><span class="w"> </span><span class="n">op</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'cliente'</span><span class="p">,</span><span class="w"> </span><span class="s1">'Session-Timeout'</span><span class="p">,</span><span class="w"> </span><span class="s1">'='</span><span class="p">,</span><span class="w"> </span><span class="s1">'120'</span><span class="p">);</span>
+
+<span class="c1">-- Limitación para grupo: 2 minutos</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">radgroupreply</span><span class="w"> </span><span class="p">(</span><span class="n">groupname</span><span class="p">,</span><span class="w"> </span><span class="n">attribute</span><span class="p">,</span><span class="w"> </span><span class="n">op</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'pringaos'</span><span class="p">,</span><span class="w"> </span><span class="s1">'Session-Timeout'</span><span class="p">,</span><span class="w"> </span><span class="s1">'='</span><span class="p">,</span><span class="w"> </span><span class="s1">'120'</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>La limitación es ridícula, pero nos puede servir para comprobar rápidamente si
+nuestro punto de acceso atiende a este atributo. Para comprobar la configuración
+podemos recurrir a <strong class="command">radtest</strong> y ver si el atributo se incluye en la
+respuesta <code class="docutils literal notranslate"><span class="pre">Accept-Accept</span></code>:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>radtest<span class="w"> </span>cliente<span class="w"> </span>nolasabes<span class="w"> </span>localhost<span class="w"> </span><span class="m">10</span><span class="w"> </span>testing123
+<span class="hll"><span class="go">Sent Access-Request Id 254 from 0.0.0.0:50218 to 127.0.0.1:1812 length 77</span>
+</span><span class="go">        User-Name = "cliente"</span>
+<span class="go">        User-Password = "nolasabes"</span>
+<span class="go">        NAS-IP-Address = 127.0.1.1</span>
+<span class="go">        NAS-Port = 10</span>
+<span class="go">        Message-Authenticator = 0x00</span>
+<span class="go">        Cleartext-Password = "nolasabes"</span>
+<span class="hll"><span class="go">Received Access-Accept Id 254 from 127.0.0.1:1812 to 127.0.0.1:50218 length 44</span>
+</span><span class="go">        Message-Authenticator = 0xb5ebeb615f98a5665dcfc948ab5633d9</span>
+<span class="hll"><span class="go">        Session-Timeout = 120</span>
+</span></pre></div>
+</div>
+<p>Como se ve el tiempo de conexión restante se envía. Si al probar con un
+dispositivo móvil, el punto de acceso no lo expulsa pasado el tiempo, entonces
+es defecto del punto de acceso, que no atiende a este atributo.</p>
 <p class="rubric">Conexiones simultáneas</p>
 </section>
 <section id="ldap">

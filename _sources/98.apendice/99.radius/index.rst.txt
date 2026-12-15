@@ -124,7 +124,21 @@ base de datos::
    # chown freerad:freerad /var/cache/radius
 
 pero no necesitamos crearla, porque el servidor lo hará por nosotros cuando lo
-reiniciemos::
+reiniciemos. Además convendría comprobar que dentro del bloque ``authorize`` del
+archivo :file:`sites-enabled/default` se encuentra el módulo listado:
+
+.. code-block:: none
+   :emphasize-lines: 3
+
+   authorize {
+      # [...]
+      -sql
+      # [...]
+   }
+
+El signo "-" significa que el módulo es opcional y el servidor tolerará que ese
+módulo no esté habilitado. Por eso, el servicio funcionaba antes de que hayamos
+habilitado ``sql``. Por último, reiniciamos::
 
    # invoke-rc.d freeradius restart
 
@@ -312,12 +326,12 @@ Observando ese archivo podemos ver qué métodos de autenticación |EAP|
 soportamos:
 
 |EAP|\ -MD5
-   Es un mecanismo obsoleto e inseguro, que se basa en que el servidor envía una
-   *salt* aleatorio al cliente y éste para autenticarse calcula el *hash* de esa
-   sal y la contraseña de usuario, mientras que la identidad suele ir en claro.
-   No es nada recomendable, porque MD5 está roto y, además, un atacante
+   Es un mecanismo **obsoleto e inseguro**, que se basa en que el servidor envía
+   una *salt* aleatorio al cliente y éste para autenticarse calcula el *hash* de
+   esa sal y la contraseña de usuario, mientras que la identidad suele ir en
+   claro.  No es nada recomendable, porque MD5 está roto y, además, un atacante
    malicioso puede capturar la *salt*, el *hash* de respuesta e intentar hacer
-   ataques de fuerza bruta con diccionario para intentar obtener la contraseña. 
+   ataques de fuerza bruta con diccionario para intentar obtener la contraseña.
    Por eso convendría desterrarlo de nuesta configuración. Para empezar es el
    predeterminado que se usará cuando el cliente no negocia cuál quiere usar:
 
@@ -359,8 +373,17 @@ soportamos:
          virtual-server = "inner-tunnel"
       }
 
+|EAP|\ -\ |PEAP|
 
-.. todo:: Hablar de los certificados y inner-tunnel
+|EAP|\ -\ |TTLS|
+
+|EAP|\ -\ |TLS|
+
+|EAP|\ -\ |GTC|
+
+|EAP|\ -\ |MSCHAP|\ v2
+
+.. todo:: Hablar de los certificados e inner-tunnel
 
 .. _radius-eapol_test:
 
@@ -410,10 +433,10 @@ a 12:00 sólo en días laborables y todos los del segundo una limitación de
 
 En :file:`users` no podemos definir usuarios, pero sí si utilizamos |SQL|:
 
-.. code-block:: console
+.. code-block:: sql
 
-   # echo "INSERT INTO radusergrpup (username, groupname, priority) VALUES ('cliente', 'pringaos', 1);" \
-      | sqlite3 /var/cache/radius/users-sqlite.db
+   INSERT INTO radusergrpup (username, groupname, priority)
+   VALUES ('cliente', 'pringaos', 1);
 
 En este caso, hemos añadido (en la tabla ``radusergroup`` que es la apropiada)
 el usuario *cliente* al grupo *pringaos* con un orden de procesamiento de **1**.
@@ -431,6 +454,10 @@ darle valor a atributo se pueden usar dos operadores:
 
 Volveremos a esto con ejemplos, cuando sepamos cómo definir algunas
 limitaciones.
+
+.. note:: Téngase en cuenta que si para un grupo se ha definido una restricción
+   con ``:=`` y un usuario pertenece a ese grupo, ya no se podrá definir para él
+   una restricción particular sobre lo mismo, puesto el grupo se evalúa después.
 
 Limitaciones
 ------------
@@ -492,11 +519,175 @@ Dicho esto, comencemos con algunas configuraciones:
 
 .. rubric:: Horario de acceso
 
+La limitación por horario se basa en el atributo ``Login-Time`` y el módulo::
+
+   $ readlink mods-enabled/logintime 
+   ../mods-available/logintime
+
+que en principio debería estar ya habilitado. Si echamos un vistazo a ese
+archivo veremos que se ha establecido 1 minuto (60 segundos) como el tiempo
+mínimo que debe quedar a la franja horaria para que se acepte la conexión:
+
+.. code-block:: console
+   :emphasize-lines: 4
+
+   $ cat mods-enabled/logintime
+   logintime {
+      # [...]
+      minimum_timeout = 60
+   }
+
+Además, debemos asegurarnos de que en el bloque ``authorize`` del archivo
+:file:`sites-enabled/default` se encuentra incluido el módulo:
+
+.. code-block:: none
+   :emphasize-lines: 5
+
+   authorize {
+      # [...]
+      -sql
+      # [...]
+      logintime
+      # [...]
+   }
+
+Como se ve, el módulo debe estar listado despues de ``sql``. Hasta aquí nos
+hemos limitado a comprobar que nuestro servidor está preparado para atender las
+limitaciones de horario que definamos. Además, tenemos que tener presente que
+estas limitaciones están referidas a la hora local del servidor RADIUS por lo
+que conviene que esta hora coincida con la del punto de acceso y los clientes
+que se conectan.
+
+Nos queda por último saber cómo definir los horarios válidos de acceso. Las
+reglas son sencillas:
+
+* Para los días se puede usar *Mo*, *Tu*, *We*, *Th*, *Fr*, *Sa*, *Su*, *Wk*
+  (días laborables de lunes a viernes) y *Any* o *Al* (cualquier día).
+* Junto al día se añade el horario en la forma hhmm-hhmm. Por ejemplo, ``0800-1450``.
+  Es válido que el primer momento sea mayor que el segundo (p. ej.
+  ``1450-0800``) lo cual significa desde el comienzo del día al segundo momento
+  y dese el primer momento al final del día (o sea, ``0000-0800`` y
+  ``1450-2359``), o si se prefiere entender de otro modo, cualquier horario
+  excepto el expresado (es decir, en todo momento excepto de ``0801-1449``).
+  Además, un día sin horario significa todo el día.
+* Se pueden indicar varios horarios separando por comas.
+
+Ejemplos:
+
+``Login-Time = Wk0815-1445``
+   Cualquier día laborable entre las ocho y cuarto y las tres menos cuarto.
+
+``Login-Time = Wk1445-0815,Sa,Su0800-1400``
+   Cualquier día laborable en cualquier horario excepto las mañanas entre las
+   ocho y dieciséis y las tres menos catorce minutos, todo el día del sábado y
+   las mañanas de los domingos de ocho a dos.
+
+¿Cómo establecemos estas restricciones? Para un usuario hay que escribir en la
+tabla *radcheck*:
+
+.. code-block:: sql
+
+   INSERT INTO radcheck (username, attribute, op, value)
+   VALUES ('cliente', 'Login-Time', ':=', 'Wk1445-0815,Sa,Su0800-1400');
+
+Y para un grupo en la tabla *radgroupcheck*:
+
+.. code-block:: sql
+
+   INSERT INTO radgroupcheck (groupname, attribute, op, value)
+   VALUES ('pringaos', 'Login-Time', '=', 'Wk0815-1445');
+
+.. note:: Obsérvese que si *cliente* pertenece al grupo *pringaos*, prevalece su
+   horario de acceso particular, cosa que no habría ocurrido si hubiéramos usado
+   ``:=`` para definir la limitación del grupo.
+
+.. note:: Esta restricción también puede definirse exclusivamente para usuarios
+   de modo muy sencillo en :file:`users` en la línea en la que se define el
+   usuario:
+
+   .. code-block:: none
+
+      usuario1     Cleartext-Password := "contraseña1", Login-Time := 'Wk1445-0815,Sa,Su0800-1400'
+
+Ahora hagamos :ref:`comprobaciones con radtest <radius-check>`. Dentro del
+horario válido debemos obtener:
+
+.. code-block:: console
+   :emphasize-lines: 2, 9, 11
+
+   $ radtest cliente nolasabes localhost 10 testing123
+   Sent Access-Request Id 147 from 0.0.0.0:51351 to 127.0.0.1:1812 length 77
+        User-Name = "cliente"
+        User-Password = "nolasabes"
+        NAS-IP-Address = 127.0.1.1
+        NAS-Port = 10
+        Message-Authenticator = 0x00
+        Cleartext-Password = "nolasabes"
+   Received Access-Accept Id 147 from 127.0.0.1:1812 to 127.0.0.1:51351 length 44
+        Message-Authenticator = 0xf0828a8760d25700db35a6d60ddffbcc
+        Session-Timeout = 15720
+
+Fuera del horario, en cambio obtendremos un ``Access-Reject``.
+
+.. tip:: Para hacer pruebas en distinto horario. Podemos instalar :deb:`faketime` y
+   arrancar manualmente :command:`freeradius` haciéndole creer que trabaja a
+   distintas horas y días::
+
+   # faketime '15:00' freeradius -X
+   # faketime 'next Sunday 14:45' freeradius -X
+
+.. caution:: Si realiza las pruebas con un punto de acceso y un dispositivo
+   móvil, tenga presente que en el estándar 802.11i se considera el cacheo de la
+   |PMK| (una clave maestra de sesión) para acelerar la autenticación. Por ese
+   motivo, si prueba a conectar y tiene éxito, y luego introduce una limitación
+   para que falle el acceso y vuelve a probar, seguirá conectado, aunque ya no
+   debiera hacerlo. Para eliminar este cacheo, puede simplemente olvidar la
+   conexión en su dispositivo móvil y volver a configurarla. 
 
 .. rubric:: Duración máxima de sesión
 
+Esta limitación es muy sencilla, ya que no necesita más que definir directamente
+el atributo ``Session-Timeout``. Por tanto, podemos hacer lo siguiente:
+
+.. code-block:: sql
+
+   -- Limitación para usuario: 2 minutos
+   INSERT INTO radreply (username, attribute, op, value)
+   VALUES ('cliente', 'Session-Timeout', '=', '120');
+
+   -- Limitación para grupo: 2 minutos
+   INSERT INTO radgroupreply (groupname, attribute, op, value)
+   VALUES ('pringaos', 'Session-Timeout', '=', '120');
+
+La limitación es ridícula, pero nos puede servir para comprobar rápidamente si
+nuestro punto de acceso atiende a este atributo. Para comprobar la configuración
+podemos recurrir a :command:`radtest` y ver si el atributo se incluye en la
+respuesta ``Accept-Accept``:
+
+
+.. code-block:: console
+   :emphasize-lines: 2, 9, 11
+
+   $ radtest cliente nolasabes localhost 10 testing123
+   Sent Access-Request Id 254 from 0.0.0.0:50218 to 127.0.0.1:1812 length 77
+           User-Name = "cliente"
+           User-Password = "nolasabes"
+           NAS-IP-Address = 127.0.1.1
+           NAS-Port = 10
+           Message-Authenticator = 0x00
+           Cleartext-Password = "nolasabes"
+   Received Access-Accept Id 254 from 127.0.0.1:1812 to 127.0.0.1:50218 length 44
+           Message-Authenticator = 0xb5ebeb615f98a5665dcfc948ab5633d9
+           Session-Timeout = 120
+
+Como se ve el tiempo de conexión restante se envía. Si al probar con un
+dispositivo móvil, el punto de acceso no lo expulsa pasado el tiempo, entonces
+es defecto del punto de acceso, que no atiende a este atributo.
 
 .. rubric:: Conexiones simultáneas
+
+.. Debo acordarme de explicar cómo usar radclient para enviar paquetes de conteo
+   al servidor RADIUS y poder probar este límite.
 
 .. http://lists.freeradius.org/pipermail/freeradius-users/2016-April/083292.html
 .. http://lists.freeradius.org/pipermail/freeradius-users/2017-January/086105.html
@@ -590,6 +781,7 @@ PAM <pam>`.
 .. |CA| replace:: :abbr:`CA (Certification Authority)`
 .. |UEM| replace:: :abbr:`UEM (Unified Enpoins Management)`
 .. |SQL| replace:: :abbr:`SQL (Structured Query Language)`
+.. |PMK| replace:: :abbr:`PMK (Pairwise Master Key)`
 
 .. _Freeradius: https://freeradius.org/
 .. _SQLite: https://sqlite.org/
