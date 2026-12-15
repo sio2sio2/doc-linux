@@ -452,6 +452,9 @@ darle valor a atributo se pueden usar dos operadores:
 + El operador ``:=`` sobrescribe cualquier valor anterior definido.
 + El operador ``=`` respeta cualquier valor anterior definido.
 
+.. warning:: Sin embargo, para cualquier atributo que se incluya en la tabla
+   ``radcheck`` asegúrese de usar siempre ``:=``.
+
 Volveremos a esto con ejemplos, cuando sepamos cómo definir algunas
 limitaciones.
 
@@ -686,15 +689,98 @@ es defecto del punto de acceso, que no atiende a este atributo.
 
 .. rubric:: Conexiones simultáneas
 
-.. Debo acordarme de explicar cómo usar radclient para enviar paquetes de conteo
-   al servidor RADIUS y poder probar este límite.
+Esta limitación (``Simultaneous-Use``) exige habilitar la contabilidad, esto es,
+que el servidor atienda a la información que recibe del punto de acceso y la
+apunte en la base de datos. Sin embargo, a diferencias de otras basadas en
+límites de tiempo o de tráfico acomulados, no requiere ``sqlcounter`` y le basta
+con ``sql``.
 
-.. http://lists.freeradius.org/pipermail/freeradius-users/2016-April/083292.html
-.. http://lists.freeradius.org/pipermail/freeradius-users/2017-January/086105.html
-.. http://lists.freeradius.org/pipermail/freeradius-users/2016-March/thread.html#82510
-.. https://wiki.freeradius.org/guide/faq#common-problems-and-their-solutions_simultaneous-use-doesn-t-work
-.. https://fossies.org/linux/freeradius-server/doc/configuration/simultaneous_use
+Los prerrequisitos para que podamos establecer limitaciones en las conexiones
+simultáneas son:
 
+* Que en :file:`mods-config/sql/main/sqlite/queries.conf`:
+
+  + Esté descomentada la variable *simul_count_query*.
+  + Esté descomentada la variable *simul_verify_query* y, además, corregido
+    un *bug* en la definición de la variable: ``${group_atribute}`` debe
+    ser ``SQL-User-Name`` como en el caso de la variable anterior.
+
+* Que en :file:`sites-available/default` el bloque ``session`` tenga
+  descomentado el módulo ``sql``:
+
+  .. code-block:: none
+
+     session {
+         # [...]
+         sql
+         # [...]
+     }
+
+   Esto dará soporte a protocolos que no establecen un túnel |TLS| como |EAP|\
+   -PWD.
+
+* Que en :file:`sites-available/inner-tunnel`:
+
+  + El bloque ``session`` tenga descomentado el módulo ``sql``
+  + El bloque ``post-auth`` tenga descomentado el bloque:
+
+    .. code-block:: none
+
+       update outer.session-state {
+            User-Name := &User-Name
+       }
+
+    para que el atributo ``User-Name`` no sea el cliente del método exterior
+    (habitualmente el genérico *anonymous*), si el real conque se autentica en
+    el método interior.
+
+  Esto dará soporte a protocolos que establece túnel |TLS| como |EAP|\ -\ |PEAP|
+  o |EAP|\ -\ |TTLS|.
+
+Una vez hecho esto ya podemos definir límites para usuarios o grupos:
+
+.. code-block:: sql
+
+   -- El usuario cliente sólo puede estar conectado desde dos dispositivos
+   INSERT INTO radcheck (username, attribute, op, value)
+   VALUES ('cliente', 'Simultaneous-Use', ':=', '2');
+
+   -- Los pringaos sólo pueden conectarse desde un dispositivo a la vez.
+   INSERT INTO radgroupcheck (groupname, attribute, op, value)
+   VALUES ('pringaos', 'Simultaneous-Use', '=', '1');
+
+Y listo: tenemos el servidor montado con una limitación de conexiones
+simultáneas. Ahora simulemos conexiones::
+
+   $ radtest cliente nolasabes localhost 10 testing123
+   $ echo 'User-Name = "cliente", Acct-Status-Type = Start, Acct-Session-Id = "sesion-001", NAS-IP-Address = 127.0.0.1' \
+      | radclient -x 127.0.0.1:1813 acct testing123
+
+Esta es una conexión y debería haber tenido reflejo en la base de datos:
+
+.. code-block:: sql
+
+   SELECT count(*) FROM radacct WHERE username = 'cliente' AND acctstoptime IS NULL;
+   1
+
+Las sesiones abiertas del usuario cliente son **1**. Probemos a abrir otra::
+
+   $ radtest cliente nolasabes localhost 10 testing123
+   $ echo 'User-Name = "cliente", Acct-Status-Type = Start, Acct-Session-Id = "sesion-002", NAS-IP-Address = 127.0.0.1' \
+      | radclient -x 127.0.0.1:1813 acct testing123
+
+Y ahora, la cuenta en la base de datos nos debería dar **2**. Si probamos a
+intentar conectarnos por tercera vez, deberíamos recibir un ``Access-Reject``::
+
+   $ radtest cliente nolasabes localhost 10 testing123
+
+Así que vamos a cerrar una de las conexiones de *cliente*::
+
+   $ echo 'User-Name = "cliente", Acct-Status-Type = Stop, Acct-Session-Id = "sesion-001", Acct-Session-Time = 1200' \
+      | radclient -x 127.0.0.1:1813 acct testing123
+
+Ahora la conexión se ha cerrado, por lo que vuelve a existir la posibilidad de
+que el cliente se conecte.
 
 |LDAP|
 ------

@@ -450,6 +450,11 @@ darle valor a atributo se pueden usar dos operadores:</p>
 <li><p>El operador <code class="docutils literal notranslate"><span class="pre">:=</span></code> sobrescribe cualquier valor anterior definido.</p></li>
 <li><p>El operador <code class="docutils literal notranslate"><span class="pre">=</span></code> respeta cualquier valor anterior definido.</p></li>
 </ul>
+<div class="admonition warning">
+<p class="admonition-title">Advertencia</p>
+<p>Sin embargo, para cualquier atributo que se incluya en la tabla
+<code class="docutils literal notranslate"><span class="pre">radcheck</span></code> asegúrese de usar siempre <code class="docutils literal notranslate"><span class="pre">:=</span></code>.</p>
+</div>
 <p>Volveremos a esto con ejemplos, cuando sepamos cómo definir algunas
 limitaciones.</p>
 <div class="admonition note">
@@ -663,6 +668,93 @@ respuesta <code class="docutils literal notranslate"><span class="pre">Accept-Ac
 dispositivo móvil, el punto de acceso no lo expulsa pasado el tiempo, entonces
 es defecto del punto de acceso, que no atiende a este atributo.</p>
 <p class="rubric">Conexiones simultáneas</p>
+<p>Esta limitación (<code class="docutils literal notranslate"><span class="pre">Simultaneous-Use</span></code>) exige habilitar la contabilidad, esto es,
+que el servidor atienda a la información que recibe del punto de acceso y la
+apunte en la base de datos. Sin embargo, a diferencias de otras basadas en
+límites de tiempo o de tráfico acomulados, no requiere <code class="docutils literal notranslate"><span class="pre">sqlcounter</span></code> y le basta
+con <code class="docutils literal notranslate"><span class="pre">sql</span></code>.</p>
+<p>Los prerrequisitos para que podamos establecer limitaciones en las conexiones
+simultáneas son:</p>
+<ul>
+<li><p>Que en <code class="file docutils literal notranslate"><span class="pre">mods-config/sql/main/sqlite/queries.conf</span></code>:</p>
+<ul class="simple">
+<li><p>Esté descomentada la variable <em>simul_count_query</em>.</p></li>
+<li><p>Esté descomentada la variable <em>simul_verify_query</em> y, además, corregido
+un <em>bug</em> en la definición de la variable: <code class="docutils literal notranslate"><span class="pre">${group_atribute}</span></code> debe
+ser <code class="docutils literal notranslate"><span class="pre">SQL-User-Name</span></code> como en el caso de la variable anterior.</p></li>
+</ul>
+</li>
+<li><p>Que en <code class="file docutils literal notranslate"><span class="pre">sites-available/default</span></code> el bloque <code class="docutils literal notranslate"><span class="pre">session</span></code> tenga
+descomentado el módulo <code class="docutils literal notranslate"><span class="pre">sql</span></code>:</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>  session {
+      # [...]
+      sql
+      # [...]
+  }
+
+Esto dará soporte a protocolos que no establecen un túnel |TLS| como |EAP|\
+-PWD.
+</pre></div>
+</div>
+</li>
+<li><p>Que en <code class="file docutils literal notranslate"><span class="pre">sites-available/inner-tunnel</span></code>:</p>
+<ul>
+<li><p>El bloque <code class="docutils literal notranslate"><span class="pre">session</span></code> tenga descomentado el módulo <code class="docutils literal notranslate"><span class="pre">sql</span></code></p></li>
+<li><p>El bloque <code class="docutils literal notranslate"><span class="pre">post-auth</span></code> tenga descomentado el bloque:</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>update outer.session-state {
+     User-Name := &amp;User-Name
+}
+</pre></div>
+</div>
+<p>para que el atributo <code class="docutils literal notranslate"><span class="pre">User-Name</span></code> no sea el cliente del método exterior
+(habitualmente el genérico <em>anonymous</em>), si el real conque se autentica en
+el método interior.</p>
+</li>
+</ul>
+<p>Esto dará soporte a protocolos que establece túnel <abbr title="Transport Layer Security">TLS</abbr> como <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr>
+o <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Tunneled Transport Layer Security">TTLS</abbr>.</p>
+</li>
+</ul>
+<p>Una vez hecho esto ya podemos definir límites para usuarios o grupos:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="c1">-- El usuario cliente sólo puede estar conectado desde dos dispositivos</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">radcheck</span><span class="w"> </span><span class="p">(</span><span class="n">username</span><span class="p">,</span><span class="w"> </span><span class="n">attribute</span><span class="p">,</span><span class="w"> </span><span class="n">op</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'cliente'</span><span class="p">,</span><span class="w"> </span><span class="s1">'Simultaneous-Use'</span><span class="p">,</span><span class="w"> </span><span class="s1">':='</span><span class="p">,</span><span class="w"> </span><span class="s1">'2'</span><span class="p">);</span>
+
+<span class="c1">-- Los pringaos sólo pueden conectarse desde un dispositivo a la vez.</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">radgroupcheck</span><span class="w"> </span><span class="p">(</span><span class="n">groupname</span><span class="p">,</span><span class="w"> </span><span class="n">attribute</span><span class="p">,</span><span class="w"> </span><span class="n">op</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'pringaos'</span><span class="p">,</span><span class="w"> </span><span class="s1">'Simultaneous-Use'</span><span class="p">,</span><span class="w"> </span><span class="s1">'='</span><span class="p">,</span><span class="w"> </span><span class="s1">'1'</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>Y listo: tenemos el servidor montado con una limitación de conexiones
+simultáneas. Ahora simulemos conexiones:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>radtest<span class="w"> </span>cliente<span class="w"> </span>nolasabes<span class="w"> </span>localhost<span class="w"> </span><span class="m">10</span><span class="w"> </span>testing123
+<span class="gp">$ </span><span class="nb">echo</span><span class="w"> </span><span class="s1">'User-Name = "cliente", Acct-Status-Type = Start, Acct-Session-Id = "sesion-001", NAS-IP-Address = 127.0.0.1'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">   </span><span class="p">|</span><span class="w"> </span>radclient<span class="w"> </span>-x<span class="w"> </span><span class="m">127</span>.0.0.1:1813<span class="w"> </span>acct<span class="w"> </span>testing123
+</pre></div>
+</div>
+<p>Esta es una conexión y debería haber tenido reflejo en la base de datos:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="k">count</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">radacct</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">username</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'cliente'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">acctstoptime</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="p">;</span>
+<span class="mi">1</span>
+</pre></div>
+</div>
+<p>Las sesiones abiertas del usuario cliente son <strong>1</strong>. Probemos a abrir otra:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>radtest<span class="w"> </span>cliente<span class="w"> </span>nolasabes<span class="w"> </span>localhost<span class="w"> </span><span class="m">10</span><span class="w"> </span>testing123
+<span class="gp">$ </span><span class="nb">echo</span><span class="w"> </span><span class="s1">'User-Name = "cliente", Acct-Status-Type = Start, Acct-Session-Id = "sesion-002", NAS-IP-Address = 127.0.0.1'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">   </span><span class="p">|</span><span class="w"> </span>radclient<span class="w"> </span>-x<span class="w"> </span><span class="m">127</span>.0.0.1:1813<span class="w"> </span>acct<span class="w"> </span>testing123
+</pre></div>
+</div>
+<p>Y ahora, la cuenta en la base de datos nos debería dar <strong>2</strong>. Si probamos a
+intentar conectarnos por tercera vez, deberíamos recibir un <code class="docutils literal notranslate"><span class="pre">Access-Reject</span></code>:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>radtest<span class="w"> </span>cliente<span class="w"> </span>nolasabes<span class="w"> </span>localhost<span class="w"> </span><span class="m">10</span><span class="w"> </span>testing123
+</pre></div>
+</div>
+<p>Así que vamos a cerrar una de las conexiones de <em>cliente</em>:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span><span class="nb">echo</span><span class="w"> </span><span class="s1">'User-Name = "cliente", Acct-Status-Type = Stop, Acct-Session-Id = "sesion-001", Acct-Session-Time = 1200'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">   </span><span class="p">|</span><span class="w"> </span>radclient<span class="w"> </span>-x<span class="w"> </span><span class="m">127</span>.0.0.1:1813<span class="w"> </span>acct<span class="w"> </span>testing123
+</pre></div>
+</div>
+<p>Ahora la conexión se ha cerrado, por lo que vuelve a existir la posibilidad de
+que el cliente se conecte.</p>
 </section>
 <section id="ldap">
 <h3><span class="section-number">9.6.3.4. </span><abbr title="Lightweight Directory Access Protocol">LDAP</abbr><a class="headerlink" href="#ldap" title="Link to this heading">¶</a></h3>
