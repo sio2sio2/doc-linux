@@ -204,6 +204,9 @@ recibir un <kbd class="kbd docutils literal notranslate">Access</kbd>-<kbd class
 <span class="hll"><span class="go">Received Access-Accept Id 184 from 127.0.0.1:1812 to 127.0.0.1:33957 length 38</span>
 </span></pre></div>
 </div>
+<p>Para autenticar es más engorroso, pero tiene la ventaja de permitir el envío de
+otro tipo de paquetes lo que nos permite depurar la configuración en otros casos
+más complicado como se verá más adelante.</p>
 <div class="admonition note">
 <p class="admonition-title">Nota</p>
 <p>Para depurar el funcionamiento, puede ejecutarse directamente el
@@ -356,27 +359,37 @@ red wifi seleccionar los dos al establecer la conexión).</p></li>
 <li><p>Sólo en el caso (b), tendremos que definir, además del de servidor, un
 certificado de cliente que cumple la función de la credenciales.</p></li>
 </ul>
-<p>Por último, es preciso afinar sobre <a class="reference internal" href="../01.cryto/03.aplicaciones/01.certdig.html#cert-digital"><span class="std std-ref">los certificados</span></a>. Es
+<p id="radius-cert">Por último, es preciso afinar sobre <a class="reference internal" href="../01.cryto/03.aplicaciones/01.certdig.html#cert-digital"><span class="std std-ref">los certificados</span></a>. Es
 obvio que deben ser certificados confiables: los clientes deben confiar en que el
 certificado del servidor no sea fraudulento, y el servidor debe confiar en los
 certificados que identifican al cliente. Ello implica que deben estar firmados
 por alguna <abbr title="Certification Authority">CA</abbr> raíz en la que confíen directamente o a través de una autoridad
 intermedia<a class="footnote-reference brackets" href="#id14" id="id7" role="doc-noteref"><span class="fn-bracket">[</span>5<span class="fn-bracket">]</span></a>, lo cual implica que el certificado de ésta deba estar
 instalado en sus sistemas operativos.</p>
-<p>La dificultad es que los certificados públicos de las <abbr title="Certification Authority">CA</abbr> reconocidas no se
-suelen emitir para estas tareas de autenticación con <abbr title="Extensible Authentication Protocol">EAP</abbr>, por lo que se usa
-como certificado raíz uno emitido por la propia organización. En el servidor
-esto no es un problema, ya que es único y como administrador lo controlamos, por
-lo que podremos instalar el certificado raíz que preparemos como cúspide de la
-cadena de confianza tanto del propio certificado de servidor como de los
-certificados de los clientes (en caso del método <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Transport Layer Security">TLS</abbr>), pero en los
-clientes sí lo es, ya que son múltiples y en muchas ocasiones los proporciona el
-propio usuario y no la organización. Nótese que al tener que confiar los
-clientes en el certificado de servidor, aunque no haya certificados de clientes
-(porque se use <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr>, por ejemplo), siempre es necesario actuar sobre
-los dispositivos clientes para instalar en ellos el certificado de la <abbr title="Certification Authority">CA</abbr> raíz.
-Lo habitual para solucionarlo es utilizar una herramienta de <em>gestión unificada
-de puntos finales</em> (<abbr title="Unified Enpoins Management">UEM</abbr> por sus siglas en inglés).</p>
+<p>El inconveniente de los certificados públicos emitidos por <abbr title="Certification Authority">CA</abbr> reconocidas es doble:</p>
+<ul class="simple">
+<li><p>No suelen incluir el <abbr title="Object IDentifier">OID</abbr> que identifica al certificado como destinado a la
+autenticación (<abbr title="Extensible Authentication Protocol">EAP</abbr>) (<span class="target" id="index-0"></span><a class="rfc reference external" href="https://datatracker.ietf.org/doc/html/rfc4334.html"><strong>RFC 4334</strong></a>), aunque en los clientes se puede
+deshabilitar que se requiera (en Android y Linux es el comportamiento
+predeterminado y en <em>Windows</em> se puede ajustar).</p></li>
+<li><p>Aunque el servicio RADIUS es interno para la organización, obtener el certificado
+puede requerir exponer el servidor a internet (o al menos transferirlo desde
+la máquina expuesta con la que se obtiene).</p></li>
+</ul>
+<p>Por eso, aunque en teoría un certificado para servidor web puede servir para
+establecer el túnel, es habitual que se use como certificado raíz uno emitido
+por la propia organización. En el servidor esto no es un problema, ya que es
+único y como administrador lo controlamos, por lo que podremos instalar el
+certificado raíz que preparemos como cúspide de la cadena de confianza tanto del
+propio certificado de servidor como de los certificados de los clientes (en caso
+del método <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Transport Layer Security">TLS</abbr>), pero en los clientes sí lo es, ya que son múltiples
+y en muchas ocasiones los proporciona el propio usuario y no la organización.
+Nótese que al tener que confiar los clientes en el certificado de servidor,
+aunque no haya certificados de clientes (porque se use <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr>, por
+ejemplo), siempre es necesario actuar sobre los dispositivos clientes para
+instalar en ellos el certificado de la <abbr title="Certification Authority">CA</abbr> raíz.  Lo habitual para solucionarlo
+es utilizar una herramienta de <em>gestión unificada de puntos finales</em> (<abbr title="Unified Enpoins Management">UEM</abbr> por
+sus siglas en inglés).</p>
 <p class="rubric">Configuración en <a class="reference external" href="https://freeradius.org/">Freeradius</a></p>
 <p>El meollo de gran parte de los expuesto está en el archivo
 <code class="file docutils literal notranslate"><span class="pre">modules-available/eap</span></code> que debería estar habilitado por defecto. Es ahí
@@ -442,7 +455,7 @@ líneas:</p>
 <p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="MicroSoft CHAP">MSCHAP</abbr>v2</p>
 <div class="admonition-todo admonition" id="id8">
 <p class="admonition-title">Por hacer</p>
-<p>Hablar de los certificados e inner-tunnel</p>
+<p>Hablar de los certificados (o referir a <a class="reference internal" href="#radius-cert"><span class="std std-ref">donde ya se habla</span></a>) e inner-tunnel</p>
 </div>
 <p class="rubric" id="radius-eapol-test">Comprobación</p>
 <p>Ya dejamos dicho que <a class="reference internal" href="#radius-check"><span class="std std-ref">radtest o radclient</span></a> no simulan por

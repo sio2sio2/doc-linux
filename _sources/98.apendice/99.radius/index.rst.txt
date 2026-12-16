@@ -184,6 +184,9 @@ Una alternativa es :command:`radclient`:
    Sent Access-Request Id 184 from 0.0.0.0:33957 to 127.0.0.1:1812 length 65
    Received Access-Accept Id 184 from 127.0.0.1:1812 to 127.0.0.1:33957 length 38
 
+Para autenticar es más engorroso, pero tiene la ventaja de permitir el envío de
+otro tipo de paquetes lo que nos permite depurar la configuración en otros casos
+más complicado como se verá más adelante.
 
 .. note:: Para depurar el funcionamiento, puede ejecutarse directamente el
    servicio con::
@@ -331,6 +334,8 @@ En consecuencia:
 * Sólo en el caso (b), tendremos que definir, además del de servidor, un
   certificado de cliente que cumple la función de la credenciales.
 
+.. _radius-cert:
+
 Por último, es preciso afinar sobre :ref:`los certificados <cert-digital>`. Es
 obvio que deben ser certificados confiables: los clientes deben confiar en que el
 certificado del servidor no sea fraudulento, y el servidor debe confiar en los
@@ -339,20 +344,30 @@ por alguna |CA| raíz en la que confíen directamente o a través de una autorid
 intermedia\ [#]_, lo cual implica que el certificado de ésta deba estar
 instalado en sus sistemas operativos.
 
-La dificultad es que los certificados públicos de las |CA| reconocidas no se
-suelen emitir para estas tareas de autenticación con |EAP|, por lo que se usa
-como certificado raíz uno emitido por la propia organización. En el servidor
-esto no es un problema, ya que es único y como administrador lo controlamos, por
-lo que podremos instalar el certificado raíz que preparemos como cúspide de la
-cadena de confianza tanto del propio certificado de servidor como de los
-certificados de los clientes (en caso del método |EAP|\ -\ |TLS|), pero en los
-clientes sí lo es, ya que son múltiples y en muchas ocasiones los proporciona el
-propio usuario y no la organización. Nótese que al tener que confiar los
-clientes en el certificado de servidor, aunque no haya certificados de clientes
-(porque se use |EAP|\ -\ |PEAP|, por ejemplo), siempre es necesario actuar sobre
-los dispositivos clientes para instalar en ellos el certificado de la |CA| raíz.
-Lo habitual para solucionarlo es utilizar una herramienta de *gestión unificada
-de puntos finales* (|UEM| por sus siglas en inglés).
+El inconveniente de los certificados públicos emitidos por |CA| reconocidas es doble:
+
++ No suelen incluir el |OID| que identifica al certificado como destinado a la
+  autenticación (|EAP|) (:rfc:`4334`), aunque en los clientes se puede
+  deshabilitar que se requiera (en Android y Linux es el comportamiento
+  predeterminado y en *Windows* se puede ajustar).
++ Aunque el servicio RADIUS es interno para la organización, obtener el certificado
+  puede requerir exponer el servidor a internet (o al menos transferirlo desde
+  la máquina expuesta con la que se obtiene).
+
+Por eso, aunque en teoría un certificado para servidor web puede servir para
+establecer el túnel, es habitual que se use como certificado raíz uno emitido
+por la propia organización. En el servidor esto no es un problema, ya que es
+único y como administrador lo controlamos, por lo que podremos instalar el
+certificado raíz que preparemos como cúspide de la cadena de confianza tanto del
+propio certificado de servidor como de los certificados de los clientes (en caso
+del método |EAP|\ -\ |TLS|), pero en los clientes sí lo es, ya que son múltiples
+y en muchas ocasiones los proporciona el propio usuario y no la organización.
+Nótese que al tener que confiar los clientes en el certificado de servidor,
+aunque no haya certificados de clientes (porque se use |EAP|\ -\ |PEAP|, por
+ejemplo), siempre es necesario actuar sobre los dispositivos clientes para
+instalar en ellos el certificado de la |CA| raíz.  Lo habitual para solucionarlo
+es utilizar una herramienta de *gestión unificada de puntos finales* (|UEM| por
+sus siglas en inglés).
 
 .. rubric:: Configuración en Freeradius_
 
@@ -432,7 +447,7 @@ soportamos:
 
 |EAP|\ -\ |MSCHAP|\ v2
 
-.. todo:: Hablar de los certificados e inner-tunnel
+.. todo:: Hablar de los certificados (o referir a :ref:`donde ya se habla <radius-cert>`) e inner-tunnel
 
 .. _radius-eapol_test:
 
@@ -881,6 +896,7 @@ que el cliente se conecte.
 .. |UEM| replace:: :abbr:`UEM (Unified Enpoins Management)`
 .. |SQL| replace:: :abbr:`SQL (Structured Query Language)`
 .. |PMK| replace:: :abbr:`PMK (Pairwise Master Key)`
+.. |OID| replace:: :abbr:`OID (Object IDentifier)`
 
 .. _Freeradius: https://freeradius.org/
 .. _SQLite: https://sqlite.org/
