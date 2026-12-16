@@ -211,15 +211,14 @@ necesitamos configurar la seguridad de su red *wireless* del siguiente modo:
    
    ================= ===================
     Modo             |WPA|\ 2-Enterprise
-    Servidor radius  192.168.0.1
+    Servidor RADIUS  192.168.1.2
     Puerto           1812
     secreto          clavesecreta
    ================= ===================
 
 donde hemos supuesto que nuestro servidor ocupa la |IP| *192.168.0.1*.
 
-.. todo:: Añadir una captura de la pantalla de configuración de la seguridad de
-   un punto de acceso.
+.. image:: files/router-wifi-seg.png
 
 Configuración adicional
 =======================
@@ -326,6 +325,12 @@ a. Autenticación sin túnel |TLS| como es el caso de |EAP|\ -PWD, que
       importancia y vale con *anonymous*, aunque el servidor RADIUS puede
       establecer filtros o forzar a que tenga un valor determinado.
 
+      En cuanto al certificado de la |CA| que nos sirve para validar el
+      certificado, hemos indicado que no se valida, pero si se hiciera
+      aparecerían otro campo sobre que pregunta sobre el dominio. Este dominio
+      es el dominio para el que debe ser valido el certificado del servidor,
+      como ocurre en los :ref:`certificados de servidor web <server-cert>`.
+
 En consecuencia:
 
 * Sólo en el caso (a) no tendremos que definir ningún certificado.
@@ -408,20 +413,12 @@ soportamos:
       }
 
    Así que mejor lo sustituimos por otro. Además, si buscamos encontraremos un
-   bloque ``md5`` que sería mejor eliminar o comentar por completo. Por último,
-   deberíamos comprobar los bloques de |EAP|\ -\ |PEAP| y |EAP|\ -\ |TTLS|. Si
-   lo hacemos veremos, que el segundo de ellos lo define como método interno
-   predeterminado, por lo que deberíamos cambiarlo a otro más seguro como
-   ``mschapv2`` o ``gtc``:
-
-   .. code-block:: none
-      :emphasize-lines: 3
-
-      ttls {
-          tls = tls-common
-          default_eap_type = md5  # Mejor gtc o mschapv2
-          [...]
-      }
+   bloque ``md5`` que sería mejor eliminar o comentar por completo.
+  
+   Por último, deberíamos comprobar los bloques de métodos que crean un túnel
+   |TLS| (|EAP|\ -\ |PEAP| y |EAP|\ -\ |TTLS|) para utilizar otro método de
+   autenticación dentro de él para ver si alguno cita a |EAP|\ -MD5 como su
+   mecanismo interior predeterminado.
 
 |EAP|\ -PWD
    No hay soporte para él, porque el bloque ``pwd`` está comentado. Es un método
@@ -438,16 +435,92 @@ soportamos:
       }
 
 |EAP|\ -\ |PEAP|
+   Es un protocolo que establece un túnel |TLS| para realizar dentro de él la
+   autenticación. Su configuración básica es:
+
+   .. code-block:: none
+
+      peap {
+              tls = tls-common
+              default_eap_type = mschapv2
+              # [...]
+              virtual_server = "inner-tunnel"
+      }
+
+   que indica que:
+
+   - El bloque ``tls-common`` contiene la configuración para crear el túnel |TLS|.
+   - El método interior de autenticación por defecto es |MSCHAP|\ v2, pero el
+     cliente podrá escoger cualquiera dentro de los que el servidor permite que
+     precisamente están recogidos en el propio archivo que estamos consultado
+     (|MSCHAP|\ v2 y |GTC|).
+   - Qué ocurre dentro del túnel (básicamente lo que diga el archivo
+     :file:`sites-available/inner-tunnel` que es el que tiene un bloque con el
+     nombre homónimo).
+   
+   En principio, nos basta así.
 
 |EAP|\ -\ |TTLS|
+   La configuración básica es la misma que para |EAP|\ -\ |PEAP| con una
+   salvedad que es importante:
+
+   .. code-block:: none
+      :emphasize-lines: 3
+
+      peap {
+              tls = tls-common
+              default_eap_type = md5  # Cambiar mschapv2
+              # [...]
+              virtual_server = "inner-tunnel"
+      }
+
+   El método interior |EAP| predeterminado es ``md5``, pero nos lo hemos
+   cargado, así que debemos cambiarlo a otro como ``mschapv2``. En cualquier
+   caso, la gran diferencia respecto a |PEAP| es que |TTLS| permite dentro del
+   túnel métodos que no sean |EAP|, por lo que el cliente podrá elegir entre
+   todos los métodos que se desglosan en los bloques ``authorize`` y
+   ``autenticate`` de :file:`sites-available/inner-tunnel` entre los que
+   forzosamente estara |EAP| (para que la configuración sirva para |PEAP| que
+   está obligado a usarlo), pero también |PAP| o |CHAP|.
 
 |EAP|\ -\ |TLS|
+   En este la configuración básica es:
+
+   .. code-block:: none
+
+      tls {
+              tls = tls-common
+      }
+
+   y no requiere más.
 
 |EAP|\ -\ |GTC|
+   Viene con esta configuración:
+
+   .. code-block:: none
+
+      gtc {
+              auth-type = PAP
+      }
+
+   Este protocolo es básicamente un envoltorio |EAP| para el transporte de
+   credenciales (como es el caso de |PAP| o credenciales |LDAP|, por ejemplo),
+   por lo que su configuración consiste en indicar cuál es el protocolo
+   encapsulado.
+
+   .. note:: Nótese que |CHAP| no es posible, porque es un reto criptográfico,
+      no un transporte de credenciales.
 
 |EAP|\ -\ |MSCHAP|\ v2
-
-.. todo:: Hablar de los certificados (o referir a :ref:`donde ya se habla <radius-cert>`) e inner-tunnel
+   También está incluido en el archivo y su configuración básica no necesita
+   nada en particular.
+   
+Además de desglosarse los métodos |EAP| aceptados, el archivo incluye un bloque
+``tls-config`` con nombre ``tls-common`` para definir cómo se construye: qué
+certificado y clave privada se usa, qué servicio |OCSP| puede usar el cliente
+para comprobar certificados, etc. En el archivo que viene con el certificado es
+autofirmado (*snakeoil* en *Debian*). Véase más adelante :ref:`sobre
+certificados <radius-cert>`.
 
 .. _radius-eapol_test:
 
@@ -795,8 +868,8 @@ simultáneas son:
        }
 
     para que el atributo ``User-Name`` no sea el cliente del método exterior
-    (habitualmente el genérico *anonymous*), si el real conque se autentica en
-    el método interior.
+    (habitualmente el genérico *anonymous*), sino el real con que se autentica
+    en el método interior.
 
   Esto dará soporte a protocolos que establece túnel |TLS| como |EAP|\ -\ |PEAP|
   o |EAP|\ -\ |TTLS|.
@@ -897,6 +970,7 @@ que el cliente se conecte.
 .. |SQL| replace:: :abbr:`SQL (Structured Query Language)`
 .. |PMK| replace:: :abbr:`PMK (Pairwise Master Key)`
 .. |OID| replace:: :abbr:`OID (Object IDentifier)`
+.. |OCSP| replace:: :abbr:`OCSP (Online Certificate Status Protocol)`
 
 .. _Freeradius: https://freeradius.org/
 .. _SQLite: https://sqlite.org/
