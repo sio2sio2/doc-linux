@@ -124,8 +124,9 @@ base de datos::
    # chown freerad:freerad /var/cache/radius
 
 pero no necesitamos crearla, porque el servidor lo hará por nosotros cuando lo
-reiniciemos. Además convendría comprobar que dentro del bloque ``authorize`` del
-archivo :file:`sites-enabled/default` se encuentra el módulo listado:
+reiniciemos. Además convendría comprobar que dentro del bloque ``authorize`` de los
+archivos :file:`sites-available/default` y :file:`sites-available/inner-tunnel` se
+encuentra el módulo listado:
 
 .. code-block:: none
    :emphasize-lines: 3
@@ -136,6 +137,14 @@ archivo :file:`sites-enabled/default` se encuentra el módulo listado:
       # [...]
    }
 
+.. note:: Estrictamente, |WPA|\ 2-Enterprise debe usar |EAP| para la autenticación
+   y los métodos más habituales (|PEAP|, |TTLS|, PWD) buscan los fuentes
+   de credenciales habilitadas en *inner-tunnel*, no en *default*. Sin embargo,
+   cuando hacemos :ref:`comprobaciones de acceso con radtest <radius-check>`  no se
+   usa |EAP|, sino mecanismos más simples como |PAP| o |CHAP| de ahí que nos
+   interese comprobar que la fuente de credenciales está también listada en
+   *default*. Échele un vistazo a :ref:`radius-auth`.
+
 El signo "-" significa que el módulo es opcional y el servidor tolerará que ese
 módulo no esté habilitado. Por eso, el servicio funcionaba antes de que hayamos
 habilitado ``sql``. Por último, reiniciamos::
@@ -145,8 +154,9 @@ habilitado ``sql``. Por último, reiniciamos::
 aunque, obviamente, no habrá credenciales almacenadas. Para ello debemos
 insertar registros en la tabla *radcheck*. Por ejemplo, esto::
 
-   # echo "INSERT INTO radcheck VALUES (NULL, 'cliente', 'Cleartext-Password', ':=', 'nolasabes');" \
-      | sqlite3 /var/cache/radius/users-sqlite.db
+   # cat | sqlite3 /var/cache/radius/users-sqlite.db
+   INSERT INTO radcheck
+   VALUES (NULL, 'cliente', 'Cleartext-Password', ':=', 'nolasabes');
 
 crea una credenciales *usuario/nolasabes*. Para comprobar que ha ido bien la
 configuración basta con ejecutar :command:`radtest` (incluido en el paquete
@@ -415,24 +425,9 @@ soportamos:
    Así que mejor lo sustituimos por otro. Además, si buscamos encontraremos un
    bloque ``md5`` que sería mejor eliminar o comentar por completo.
   
-   Por último, deberíamos comprobar los bloques de métodos que crean un túnel
-   |TLS| (|EAP|\ -\ |PEAP| y |EAP|\ -\ |TTLS|) para utilizar otro método de
-   autenticación dentro de él para ver si alguno cita a |EAP|\ -MD5 como su
-   mecanismo interior predeterminado.
-
-|EAP|\ -PWD
-   No hay soporte para él, porque el bloque ``pwd`` está comentado. Es un método
-   fiable, así que podríamos darle soporte descomentando al menos las siguientes
-   líneas:
-
-   .. code-block:: none
-
-      pwd {
-         group = 19
-         server_id = dptoinfo@iescdl.es
-         [...]
-         virtual-server = "inner-tunnel"
-      }
+   Por último, deberíamos comprobar que ninguno de los bloques de métodos que
+   crean un túnel |TLS| (|EAP|\ -\ |PEAP| y |EAP|\ -\ |TTLS|) cita |EAP|\ -MD5
+   como su mecanismo interior predeterminado de autenticación.
 
 |EAP|\ -\ |PEAP|
    Es un protocolo que establece un túnel |TLS| para realizar dentro de él la
@@ -482,6 +477,42 @@ soportamos:
    ``autenticate`` de :file:`sites-available/inner-tunnel` entre los que
    forzosamente estara |EAP| (para que la configuración sirva para |PEAP| que
    está obligado a usarlo), pero también |PAP| o |CHAP|.
+
+|EAP|\ -PWD
+   No hay soporte para él, porque el bloque ``pwd`` está comentado. Es un método
+   fiable, así que podríamos darle soporte descomentando al menos las siguientes
+   líneas:
+
+   .. code-block:: none
+
+      pwd {
+         group = 19
+         server_id = dptoinfo@iescdl.es
+         [...]
+         virtual-server = "inner-tunnel"
+      }
+
+   Nótese que hay una referencia (confusa) a *inner-tunnel* a pesar de que este
+   método no crea un túnel y, por tanto, no hay nada que definir dentro del
+   túnel. La causa está en que el servidor debe saber dónde consultar las
+   contraseñas (si en :file:`users`, en |SQL|, en |LDAP|, etc.) y esta información
+   está en el bloque ``authorize`` de *inner-tunnel*.
+
+   .. note:: Este método es menos usado que |PEAP| o |TTLS| por dos razones
+      fundamentamente:
+
+      + La identidad del cliente (nombre de usuario) viaja en claro, por lo
+        que puede ser interceptada, cosa que no ocurre en los métodos basados
+        en túnel |TLS| en que las credenciales reales viajan cifradas en el
+        túnel y se usa un nombre de usuario distinto (habitualmente *anonymous*)
+        para el establecimiento del túnel.
+      + Tiene un pobre soporte en *Windows* y *Mac*.
+
+      Sin embargo, es seguro ya que al basarse en un acuerdo de clave
+      *Dragonfly* y no en su transporte (véase :ref:`hibrido`), el cliente
+      nunca envía la contraseña al servidor, por lo que ni puede ser
+      interceptada por un tercero ni obtenida por un punto de acceso
+      fraudulento.
 
 |EAP|\ -\ |TLS|
    En este la configuración básica es:

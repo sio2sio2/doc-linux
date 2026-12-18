@@ -156,14 +156,25 @@ base de datos:</p>
 </pre></div>
 </div>
 <p>pero no necesitamos crearla, porque el servidor lo hará por nosotros cuando lo
-reiniciemos. Además convendría comprobar que dentro del bloque <code class="docutils literal notranslate"><span class="pre">authorize</span></code> del
-archivo <code class="file docutils literal notranslate"><span class="pre">sites-enabled/default</span></code> se encuentra el módulo listado:</p>
+reiniciemos. Además convendría comprobar que dentro del bloque <code class="docutils literal notranslate"><span class="pre">authorize</span></code> de los
+archivos <code class="file docutils literal notranslate"><span class="pre">sites-available/default</span></code> y <code class="file docutils literal notranslate"><span class="pre">sites-available/inner-tunnel</span></code> se
+encuentra el módulo listado:</p>
 <div class="highlight-none notranslate"><div class="highlight"><pre><span></span>authorize {
    # [...]
 <span class="hll">   -sql
 </span>   # [...]
 }
 </pre></div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Nota</p>
+<p>Estrictamente, <abbr title="Wifi Protected Access">WPA</abbr>2-Enterprise debe usar <abbr title="Extensible Authentication Protocol">EAP</abbr> para la autenticación
+y los métodos más habituales (<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr>, <abbr title="Tunneled Transport Layer Security">TTLS</abbr>, PWD) buscan los fuentes
+de credenciales habilitadas en <em>inner-tunnel</em>, no en <em>default</em>. Sin embargo,
+cuando hacemos <a class="reference internal" href="#radius-check"><span class="std std-ref">comprobaciones de acceso con radtest</span></a>  no se
+usa <abbr title="Extensible Authentication Protocol">EAP</abbr>, sino mecanismos más simples como <abbr title="Password Authentication Protocol">PAP</abbr> o <abbr title="Challenge Hansshake Authentication Protocol">CHAP</abbr> de ahí que nos
+interese comprobar que la fuente de credenciales está también listada en
+<em>default</em>. Échele un vistazo a <a class="reference internal" href="#radius-auth"><span class="std std-ref">Métodos de autenticación</span></a>.</p>
 </div>
 <p>El signo «-» significa que el módulo es opcional y el servidor tolerará que ese
 módulo no esté habilitado. Por eso, el servicio funcionaba antes de que hayamos
@@ -173,8 +184,9 @@ habilitado <code class="docutils literal notranslate"><span class="pre">sql</spa
 </div>
 <p>aunque, obviamente, no habrá credenciales almacenadas. Para ello debemos
 insertar registros en la tabla <em>radcheck</em>. Por ejemplo, esto:</p>
-<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"INSERT INTO radcheck VALUES (NULL, 'cliente', 'Cleartext-Password', ':=', 'nolasabes');"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">   </span><span class="p">|</span><span class="w"> </span>sqlite3<span class="w"> </span>/var/cache/radius/users-sqlite.db
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span>cat<span class="w"> </span><span class="p">|</span><span class="w"> </span>sqlite3<span class="w"> </span>/var/cache/radius/users-sqlite.db
+<span class="go">INSERT INTO radcheck</span>
+<span class="go">VALUES (NULL, 'cliente', 'Cleartext-Password', ':=', 'nolasabes');</span>
 </pre></div>
 </div>
 <p>crea una credenciales <em>usuario/nolasabes</em>. Para comprobar que ha ido bien la
@@ -424,22 +436,9 @@ predeterminado que se usará cuando el cliente no negocia cuál quiere usar:</p>
 </div>
 <p>Así que mejor lo sustituimos por otro. Además, si buscamos encontraremos un
 bloque <code class="docutils literal notranslate"><span class="pre">md5</span></code> que sería mejor eliminar o comentar por completo.</p>
-<p>Por último, deberíamos comprobar los bloques de métodos que crean un túnel
-<abbr title="Transport Layer Security">TLS</abbr> (<abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> y <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Tunneled Transport Layer Security">TTLS</abbr>) para utilizar otro método de
-autenticación dentro de él para ver si alguno cita a <abbr title="Extensible Authentication Protocol">EAP</abbr>-MD5 como su
-mecanismo interior predeterminado.</p>
-</dd>
-<dt><abbr title="Extensible Authentication Protocol">EAP</abbr>-PWD</dt><dd><p>No hay soporte para él, porque el bloque <code class="docutils literal notranslate"><span class="pre">pwd</span></code> está comentado. Es un método
-fiable, así que podríamos darle soporte descomentando al menos las siguientes
-líneas:</p>
-<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>pwd {
-   group = 19
-   server_id = dptoinfo@iescdl.es
-   [...]
-   virtual-server = "inner-tunnel"
-}
-</pre></div>
-</div>
+<p>Por último, deberíamos comprobar que ninguno de los bloques de métodos que
+crean un túnel <abbr title="Transport Layer Security">TLS</abbr> (<abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> y <abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Tunneled Transport Layer Security">TTLS</abbr>) cita <abbr title="Extensible Authentication Protocol">EAP</abbr>-MD5
+como su mecanismo interior predeterminado de autenticación.</p>
 </dd>
 <dt><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr></dt><dd><p>Es un protocolo que establece un túnel <abbr title="Transport Layer Security">TLS</abbr> para realizar dentro de él la
 autenticación. Su configuración básica es:</p>
@@ -482,6 +481,41 @@ todos los métodos que se desglosan en los bloques <code class="docutils literal
 <code class="docutils literal notranslate"><span class="pre">autenticate</span></code> de <code class="file docutils literal notranslate"><span class="pre">sites-available/inner-tunnel</span></code> entre los que
 forzosamente estara <abbr title="Extensible Authentication Protocol">EAP</abbr> (para que la configuración sirva para <abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> que
 está obligado a usarlo), pero también <abbr title="Password Authentication Protocol">PAP</abbr> o <abbr title="Challenge Hansshake Authentication Protocol">CHAP</abbr>.</p>
+</dd>
+<dt><abbr title="Extensible Authentication Protocol">EAP</abbr>-PWD</dt><dd><p>No hay soporte para él, porque el bloque <code class="docutils literal notranslate"><span class="pre">pwd</span></code> está comentado. Es un método
+fiable, así que podríamos darle soporte descomentando al menos las siguientes
+líneas:</p>
+<div class="highlight-none notranslate"><div class="highlight"><pre><span></span>pwd {
+   group = 19
+   server_id = dptoinfo@iescdl.es
+   [...]
+   virtual-server = "inner-tunnel"
+}
+</pre></div>
+</div>
+<p>Nótese que hay una referencia (confusa) a <em>inner-tunnel</em> a pesar de que este
+método no crea un túnel y, por tanto, no hay nada que definir dentro del
+túnel. La causa está en que el servidor debe saber dónde consultar las
+contraseñas (si en <code class="file docutils literal notranslate"><span class="pre">users</span></code>, en <abbr title="Structured Query Language">SQL</abbr>, en <abbr title="Lightweight Directory Access Protocol">LDAP</abbr>, etc.) y esta información
+está en el bloque <code class="docutils literal notranslate"><span class="pre">authorize</span></code> de <em>inner-tunnel</em>.</p>
+<div class="admonition note">
+<p class="admonition-title">Nota</p>
+<p>Este método es menos usado que <abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> o <abbr title="Tunneled Transport Layer Security">TTLS</abbr> por dos razones
+fundamentamente:</p>
+<ul class="simple">
+<li><p>La identidad del cliente (nombre de usuario) viaja en claro, por lo
+que puede ser interceptada, cosa que no ocurre en los métodos basados
+en túnel <abbr title="Transport Layer Security">TLS</abbr> en que las credenciales reales viajan cifradas en el
+túnel y se usa un nombre de usuario distinto (habitualmente <em>anonymous</em>)
+para el establecimiento del túnel.</p></li>
+<li><p>Tiene un pobre soporte en <em>Windows</em> y <em>Mac</em>.</p></li>
+</ul>
+<p>Sin embargo, es seguro ya que al basarse en un acuerdo de clave
+<em>Dragonfly</em> y no en su transporte (véase <a class="reference internal" href="../01.cryto/02.algo.html#hibrido"><span class="std std-ref">Cifrado híbrido</span></a>), el cliente
+nunca envía la contraseña al servidor, por lo que ni puede ser
+interceptada por un tercero ni obtenida por un punto de acceso
+fraudulento.</p>
+</div>
 </dd>
 <dt><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Transport Layer Security">TLS</abbr></dt><dd><p>En este la configuración básica es:</p>
 <div class="highlight-none notranslate"><div class="highlight"><pre><span></span>tls {
