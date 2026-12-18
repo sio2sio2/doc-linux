@@ -157,9 +157,10 @@ Por último, reiniciamos::
 aunque, obviamente, no habrá credenciales almacenadas. Para ello debemos
 insertar registros en la tabla *radcheck*. Por ejemplo, esto::
 
-   # cat | sqlite3 /var/cache/radius/users-sqlite.db
+   # sqlite3 /var/cache/radius/users-sqlite.db <<EOF
    INSERT INTO radcheck
    VALUES (NULL, 'cliente', 'Cleartext-Password', ':=', 'nolasabes');
+   EOF
 
 crea una credenciales *usuario/nolasabes*. Para comprobar que ha ido bien la
 configuración basta con ejecutar :command:`radtest` (incluido en el paquete
@@ -296,8 +297,34 @@ hacerlo ahora.
 
 .. rubric:: Un poco de teoría
 
-Antes de meternos en harina es preciso entender cómo es la autenticación. La
-autenticación en |WPA|\ 2-Enterprise es |EAP| y existen tres posibilidades:
+Antes de meternos en harina es preciso entender cómo es la autenticación. RADIUS
+permite distintos tipos de autenticación, pero, si nuestra intención es montarlo
+para el acceso Wi-Fi, el estándar `IEEE 802.1X
+<https://es.wikipedia.org/wiki/IEEE_802.1X>`_ obliga a que la autenticación sea
+|EAP|, por lo que |WPA|\ 2-Enterprise exige un método de autenticación |EAP|.
+Sin embargo, es útil darle soporte a los métodos no |EAP| en nuestro servidor
+por dos razones:
+
++ Pueden encapsularse en la autenticación |EAP| como veremos más adelante.
++ Los `mecanismos de comprobación que hemos visto hasta ahora <radius-check>`
+  los utilizan (:command:`radtest`, por ejemplo, soporta |PAP| y |CHAP|.
+
+Dentro de estos métodos no |EAP| los más habituales son:
+
+|PAP|
+   Es un mecanismo muy simple de transporte de credenciales. El cliente envía
+   sus credenciales al punto de acceso sin ningún tipo de seguridad, por lo
+   aguien que escuche, podrá leerlas.
+
+|CHAP|
+   Es un mecanismo basado en un reto criptográfico, por lo que las credenciales
+   no viajan en claro, pero aun así no es segura. Hay dos versiones: la clásica
+   incluida en el :rfc:`1994` (que usa MD5 y obliga a guardar las contraseñas en
+   texto plano) y |MSCHAP|, la versión de Microsoft desarrollada para los
+   entornos *Windows* (cuya versión 2 cifra con |DES| y permite guardar
+   contraseñas en formato MD4).
+
+En lo referente a |EAP|, tenemos distintas posibilidades:
 
 .. _dragonfly:
 
@@ -501,7 +528,7 @@ soportamos:
    contraseñas (si en :file:`users`, en |SQL|, en |LDAP|, etc.) y esta información
    está en el bloque ``authorize`` de *inner-tunnel*.
 
-   .. note:: Este método es menos usado que |PEAP| o |TTLS| por dos razones
+   .. note:: Este método es menos usado que |PEAP| o |TTLS| por tres razones
       fundamentamente:
 
       + La identidad del cliente (nombre de usuario) viaja en claro, por lo
@@ -510,6 +537,8 @@ soportamos:
         túnel y se usa un nombre de usuario distinto (habitualmente *anonymous*)
         para el establecimiento del túnel.
       + Tiene un pobre soporte en *Windows* y *Mac*.
+      + Obliga a guardar las contraseñas en claro (véase :ref:`contraseñas
+        ofuscadas <radius-crypt-passwd>`).
 
       Sin embargo, es seguro ya que al basarse en un acuerdo de clave
       *Dragonfly* y no en su transporte (véase :ref:`hibrido`), el cliente
@@ -592,6 +621,54 @@ Con este archivo podremos hacer una prueba completa:
    $ eapol_test -stesting123 -a127.0.0.1 -c /tmp/eapoltest.conf
    [...]
    SUCCESS
+
+.. _radius-crypt-passwd:
+
+Contraseñas ofuscadas
+---------------------
+En la configuración vista hasta ahora, hemos almacenado las contraseñas en claro
+(``Cleartext-Password``) y eso es un enorme problema de seguridad si se
+compromete el servidor. Por eso, RADIUS permite almacenar las contraseñas
+ofuscadas con una función de *hash* usando |MCF| (véase las :ref:`explicaciones
+sobre /etc/shadow <etc_shadow>`, que también usa esa convención).
+
+Optar por ofuscar las contraseñas, sin embargo, nos limita los métodos de
+autenticación que podremos soportar a:
+
++ |PAP|.
++ |EAP|\ -\ |TTLS| + |PAP|.
++ |EAP|\ -\ |PEAP| + |GTC|, el cual a su vez deberá encapsular |PAP|.
+
+Por tanto, debemos revisar los archivos citados bajo el :ref:`epígrafe anterior
+<radius-auth>` (:file:`sites-available/default`,
+:file:`sites-available/inner-tunnel`, :file:`mods-available/eap`) para
+asegurarnos de que sólo esos tres métodos son los aceptados y, además, nos
+convendrá eliminar de :file:`mods-enabled/` los archivos :file:`chap` y
+:file:`mschap`.
+
+Hecho lo anterior, almacenar ofuscadas las contraseñas es muy sencillo: en vez
+de usar en los registros ``Cleartext-Password`` debemos usar ``Crypt-Password``
+y generar la cadena ofuscada con :ref:`mkpasswd <mkpasswd>` del paquete
+:deb:`whois`:
+
+.. code-block:: console
+   :emphasize-lines: 3
+
+   # sqlite3 /var/cache/radius/users-sqlite.db <<EOF
+   INSERT INTO radcheck
+   VALUES (NULL, 'cliente', 'Crypt-Password', ':=', '$(mkpasswd -s)');
+   EOF
+
+La orden nos pedirá la contraseña de forma interactiva. Si quisiéramos indicarla
+dentro de la orden:
+
+.. code-block:: console
+   :emphasize-lines: 3
+
+   # sqlite3 /var/cache/radius/users-sqlite.db <<EOF
+   INSERT INTO radcheck
+   VALUES (NULL, 'cliente', 'Crypt-Password', ':=', '$(mkpasswd nolasabes)');
+   EOF
 
 Grupos
 ------
@@ -1005,6 +1082,8 @@ que el cliente se conecte.
 .. |PMK| replace:: :abbr:`PMK (Pairwise Master Key)`
 .. |OID| replace:: :abbr:`OID (Object IDentifier)`
 .. |OCSP| replace:: :abbr:`OCSP (Online Certificate Status Protocol)`
+.. |MCF| replace:: :abbr:`MCF (Modular Crypt Format)`
+.. |DES| replace:: :abbr:`DES (Data Encryption Standard)`
 
 .. _Freeradius: https://freeradius.org/
 .. _SQLite: https://sqlite.org/

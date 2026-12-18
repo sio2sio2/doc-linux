@@ -185,9 +185,10 @@ interese comprobar que la fuente de credenciales está también listada en
 </div>
 <p>aunque, obviamente, no habrá credenciales almacenadas. Para ello debemos
 insertar registros en la tabla <em>radcheck</em>. Por ejemplo, esto:</p>
-<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span>cat<span class="w"> </span><span class="p">|</span><span class="w"> </span>sqlite3<span class="w"> </span>/var/cache/radius/users-sqlite.db
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span>sqlite3<span class="w"> </span>/var/cache/radius/users-sqlite.db<span class="w"> </span>&lt;&lt;EOF
 <span class="go">INSERT INTO radcheck</span>
 <span class="go">VALUES (NULL, 'cliente', 'Cleartext-Password', ':=', 'nolasabes');</span>
+<span class="go">EOF</span>
 </pre></div>
 </div>
 <p>crea una credenciales <em>usuario/nolasabes</em>. Para comprobar que ha ido bien la
@@ -320,8 +321,32 @@ acceso es un mero intermediario en la negociación. Sin embargo, en la
 configuración expuesta hasta ahora no hemos hecho referencia a ello. Toca
 hacerlo ahora.</p>
 <p class="rubric">Un poco de teoría</p>
-<p>Antes de meternos en harina es preciso entender cómo es la autenticación. La
-autenticación en <abbr title="Wifi Protected Access">WPA</abbr>2-Enterprise es <abbr title="Extensible Authentication Protocol">EAP</abbr> y existen tres posibilidades:</p>
+<p>Antes de meternos en harina es preciso entender cómo es la autenticación. RADIUS
+permite distintos tipos de autenticación, pero, si nuestra intención es montarlo
+para el acceso Wi-Fi, el estándar <a class="reference external" href="https://es.wikipedia.org/wiki/IEEE_802.1X">IEEE 802.1X</a> obliga a que la autenticación sea
+<abbr title="Extensible Authentication Protocol">EAP</abbr>, por lo que <abbr title="Wifi Protected Access">WPA</abbr>2-Enterprise exige un método de autenticación <abbr title="Extensible Authentication Protocol">EAP</abbr>.
+Sin embargo, es útil darle soporte a los métodos no <abbr title="Extensible Authentication Protocol">EAP</abbr> en nuestro servidor
+por dos razones:</p>
+<ul class="simple">
+<li><p>Pueden encapsularse en la autenticación <abbr title="Extensible Authentication Protocol">EAP</abbr> como veremos más adelante.</p></li>
+<li><p>Los <cite>mecanismos de comprobación que hemos visto hasta ahora &lt;radius-check&gt;</cite>
+los utilizan (<strong class="command">radtest</strong>, por ejemplo, soporta <abbr title="Password Authentication Protocol">PAP</abbr> y <abbr title="Challenge Hansshake Authentication Protocol">CHAP</abbr>.</p></li>
+</ul>
+<p>Dentro de estos métodos no <abbr title="Extensible Authentication Protocol">EAP</abbr> los más habituales son:</p>
+<dl class="simple">
+<dt><abbr title="Password Authentication Protocol">PAP</abbr></dt><dd><p>Es un mecanismo muy simple de transporte de credenciales. El cliente envía
+sus credenciales al punto de acceso sin ningún tipo de seguridad, por lo
+aguien que escuche, podrá leerlas.</p>
+</dd>
+<dt><abbr title="Challenge Hansshake Authentication Protocol">CHAP</abbr></dt><dd><p>Es un mecanismo basado en un reto criptográfico, por lo que las credenciales
+no viajan en claro, pero aun así no es segura. Hay dos versiones: la clásica
+incluida en el <span class="target" id="index-0"></span><a class="rfc reference external" href="https://datatracker.ietf.org/doc/html/rfc1994.html"><strong>RFC 1994</strong></a> (que usa MD5 y obliga a guardar las contraseñas en
+texto plano) y <abbr title="MicroSoft CHAP">MSCHAP</abbr>, la versión de Microsoft desarrollada para los
+entornos <em>Windows</em> (cuya versión 2 cifra con <abbr title="Data Encryption Standard">DES</abbr> y permite guardar
+contraseñas en formato MD4).</p>
+</dd>
+</dl>
+<p>En lo referente a <abbr title="Extensible Authentication Protocol">EAP</abbr>, tenemos distintas posibilidades:</p>
 <ol class="loweralpha" id="dragonfly">
 <li><p>Autenticación sin túnel <abbr title="Transport Layer Security">TLS</abbr> como es el caso de <abbr title="Extensible Authentication Protocol">EAP</abbr>-PWD, que
 logra la autenticación del cliente y la clave de sesión mediante el
@@ -383,7 +408,7 @@ instalado en sus sistemas operativos.</p>
 <p>El inconveniente de los certificados públicos emitidos por <abbr title="Certification Authority">CA</abbr> reconocidas es doble:</p>
 <ul class="simple">
 <li><p>No suelen incluir el <abbr title="Object IDentifier">OID</abbr> que identifica al certificado como destinado a la
-autenticación (<abbr title="Extensible Authentication Protocol">EAP</abbr>) (<span class="target" id="index-0"></span><a class="rfc reference external" href="https://datatracker.ietf.org/doc/html/rfc4334.html"><strong>RFC 4334</strong></a>), aunque en los clientes se puede
+autenticación (<abbr title="Extensible Authentication Protocol">EAP</abbr>) (<span class="target" id="index-1"></span><a class="rfc reference external" href="https://datatracker.ietf.org/doc/html/rfc4334.html"><strong>RFC 4334</strong></a>), aunque en los clientes se puede
 deshabilitar que se requiera (en Android y Linux es el comportamiento
 predeterminado y en <em>Windows</em> se puede ajustar).</p></li>
 <li><p>Aunque el servicio RADIUS es interno para la organización, obtener el certificado
@@ -501,7 +526,7 @@ contraseñas (si en <code class="file docutils literal notranslate"><span class=
 está en el bloque <code class="docutils literal notranslate"><span class="pre">authorize</span></code> de <em>inner-tunnel</em>.</p>
 <div class="admonition note">
 <p class="admonition-title">Nota</p>
-<p>Este método es menos usado que <abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> o <abbr title="Tunneled Transport Layer Security">TTLS</abbr> por dos razones
+<p>Este método es menos usado que <abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> o <abbr title="Tunneled Transport Layer Security">TTLS</abbr> por tres razones
 fundamentamente:</p>
 <ul class="simple">
 <li><p>La identidad del cliente (nombre de usuario) viaja en claro, por lo
@@ -510,6 +535,8 @@ en túnel <abbr title="Transport Layer Security">TLS</abbr> en que las credencia
 túnel y se usa un nombre de usuario distinto (habitualmente <em>anonymous</em>)
 para el establecimiento del túnel.</p></li>
 <li><p>Tiene un pobre soporte en <em>Windows</em> y <em>Mac</em>.</p></li>
+<li><p>Obliga a guardar las contraseñas en claro (véase <a class="reference internal" href="#radius-crypt-passwd"><span class="std std-ref">contraseñas
+ofuscadas</span></a>).</p></li>
 </ul>
 <p>Sin embargo, es seguro ya que al basarse en un acuerdo de clave
 <em>Dragonfly</em> y no en su transporte (véase <a class="reference internal" href="../01.cryto/02.algo.html#hibrido"><span class="std std-ref">Cifrado híbrido</span></a>), el cliente
@@ -584,8 +611,46 @@ con nuestra configuración de autenticación:</p>
 </span></pre></div>
 </div>
 </section>
+<section id="contrasenas-ofuscadas">
+<span id="radius-crypt-passwd"></span><h3><span class="section-number">9.6.3.3. </span>Contraseñas ofuscadas<a class="headerlink" href="#contrasenas-ofuscadas" title="Link to this heading">¶</a></h3>
+<p>En la configuración vista hasta ahora, hemos almacenado las contraseñas en claro
+(<code class="docutils literal notranslate"><span class="pre">Cleartext-Password</span></code>) y eso es un enorme problema de seguridad si se
+compromete el servidor. Por eso, RADIUS permite almacenar las contraseñas
+ofuscadas con una función de <em>hash</em> usando <abbr title="Modular Crypt Format">MCF</abbr> (véase las <a class="reference internal" href="../../02.conbas/05.seguridad/05a.usuarios.html#etc-shadow"><span class="std std-ref">explicaciones
+sobre /etc/shadow</span></a>, que también usa esa convención).</p>
+<p>Optar por ofuscar las contraseñas, sin embargo, nos limita los métodos de
+autenticación que podremos soportar a:</p>
+<ul class="simple">
+<li><p><abbr title="Password Authentication Protocol">PAP</abbr>.</p></li>
+<li><p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Tunneled Transport Layer Security">TTLS</abbr> + <abbr title="Password Authentication Protocol">PAP</abbr>.</p></li>
+<li><p><abbr title="Extensible Authentication Protocol">EAP</abbr>-<abbr title="Protected Extensible Authentication Protocol">PEAP</abbr> + <abbr title="Generic Token Card">GTC</abbr>, el cual a su vez deberá encapsular <abbr title="Password Authentication Protocol">PAP</abbr>.</p></li>
+</ul>
+<p>Por tanto, debemos revisar los archivos citados bajo el <a class="reference internal" href="#radius-auth"><span class="std std-ref">epígrafe anterior</span></a> (<code class="file docutils literal notranslate"><span class="pre">sites-available/default</span></code>,
+<code class="file docutils literal notranslate"><span class="pre">sites-available/inner-tunnel</span></code>, <code class="file docutils literal notranslate"><span class="pre">mods-available/eap</span></code>) para
+asegurarnos de que sólo esos tres métodos son los aceptados y, además, nos
+convendrá eliminar de <code class="file docutils literal notranslate"><span class="pre">mods-enabled/</span></code> los archivos <code class="file docutils literal notranslate"><span class="pre">chap</span></code> y
+<code class="file docutils literal notranslate"><span class="pre">mschap</span></code>.</p>
+<p>Hecho lo anterior, almacenar ofuscadas las contraseñas es muy sencillo: en vez
+de usar en los registros <code class="docutils literal notranslate"><span class="pre">Cleartext-Password</span></code> debemos usar <code class="docutils literal notranslate"><span class="pre">Crypt-Password</span></code>
+y generar la cadena ofuscada con <a class="reference internal" href="../../02.conbas/05.seguridad/05a.usuarios.html#mkpasswd"><span class="std std-ref">mkpasswd</span></a> del paquete
+<a class="extlink-deb reference external" href="https://packages.debian.org/stable/whois">whois</a>:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span>sqlite3<span class="w"> </span>/var/cache/radius/users-sqlite.db<span class="w"> </span>&lt;&lt;EOF
+<span class="go">INSERT INTO radcheck</span>
+<span class="hll"><span class="go">VALUES (NULL, 'cliente', 'Crypt-Password', ':=', '$(mkpasswd -s)');</span>
+</span><span class="go">EOF</span>
+</pre></div>
+</div>
+<p>La orden nos pedirá la contraseña de forma interactiva. Si quisiéramos indicarla
+dentro de la orden:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp"># </span>sqlite3<span class="w"> </span>/var/cache/radius/users-sqlite.db<span class="w"> </span>&lt;&lt;EOF
+<span class="go">INSERT INTO radcheck</span>
+<span class="hll"><span class="go">VALUES (NULL, 'cliente', 'Crypt-Password', ':=', '$(mkpasswd nolasabes)');</span>
+</span><span class="go">EOF</span>
+</pre></div>
+</div>
+</section>
 <section id="grupos">
-<h3><span class="section-number">9.6.3.3. </span>Grupos<a class="headerlink" href="#grupos" title="Link to this heading">¶</a></h3>
+<h3><span class="section-number">9.6.3.4. </span>Grupos<a class="headerlink" href="#grupos" title="Link to this heading">¶</a></h3>
 <p>Los usuarios de RADIUS pueden pertenecer a grupos lo que permite establecer
 políticas sin tener que asignarlas individualmente a cada usuario.  Por ejemplo,
 podríamos distinguir entre el grupo <em>pringaos</em> y el grupo <em>privilegiaos</em>. Todos
@@ -625,7 +690,7 @@ una restricción particular sobre lo mismo, puesto el grupo se evalúa después.
 </div>
 </section>
 <section id="limitaciones">
-<h3><span class="section-number">9.6.3.4. </span>Limitaciones<a class="headerlink" href="#limitaciones" title="Link to this heading">¶</a></h3>
+<h3><span class="section-number">9.6.3.5. </span>Limitaciones<a class="headerlink" href="#limitaciones" title="Link to this heading">¶</a></h3>
 <p>Nos hemos circunscrito a definir usuarios válidos, pero un servidor RADIUS permite
 establecer distintas políticas que limiten el acceso como:</p>
 <ul class="simple">
@@ -985,8 +1050,9 @@ el comportamiento no está definido y es imprevisible.</p>
 </ul>
 </li>
 <li><a class="reference internal" href="#metodos-de-autenticacion">9.6.3.2. Métodos de autenticación</a></li>
-<li><a class="reference internal" href="#grupos">9.6.3.3. Grupos</a></li>
-<li><a class="reference internal" href="#limitaciones">9.6.3.4. Limitaciones</a></li>
+<li><a class="reference internal" href="#contrasenas-ofuscadas">9.6.3.3. Contraseñas ofuscadas</a></li>
+<li><a class="reference internal" href="#grupos">9.6.3.4. Grupos</a></li>
+<li><a class="reference internal" href="#limitaciones">9.6.3.5. Limitaciones</a></li>
 </ul>
 </li>
 </ul>
