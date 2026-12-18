@@ -9,8 +9,8 @@ utilizando una pareja de credenciales (usuario/contraseña) propias.
 
 En el caso que queremos resolver, tenemos tres agentes:
 
-#. Una servidor *Debian* que actúa como servidor |RADIUS|, cuya implementación
-   más extendida de código abierto es Freeradius_, La instalación, como es
+#. Un servidor *Debian* que actúa como servidor |RADIUS|, cuya implementación
+   más extendida de código abierto es Freeradius_. La instalación, como es
    habitual cuando existe paquete, es sumamente sencilla::
 
       # apt install freeradius
@@ -22,23 +22,17 @@ En el caso que queremos resolver, tenemos tres agentes:
    la red. Deberá disponer de unas credenciales válidas para poder acceder.
 
 #. Un *punto de acceso* que actúa como :dfn:`autenticador` o |NAS|\ [#]_
-   (:dfn:`servidor de acceso a la red`) u que es el que permite acceder a
+   (:dfn:`servidor de acceso a la red`) y que es el que permite acceder al
    *solicitante* consultando con el servidor |RADIUS| sus credenciales. Actúa,
-   pues.  como intermediario entre el *solicitante* y el servidor |RADIUS|.
+   pues, como intermediario entre el *solicitante* y el servidor |RADIUS|.
    
 
 .. image:: /guias/0226.seg/04.redes/files/radius.png
 
 Para establecer un canal seguro de comunicación sobre el que discurra el
 proceso de autenticación y autorización se utiliza |EAP|, que más que un
-protocolo es un *framework* para crear protocolos concretos. Los más comunes
-son |EAP|/|TLS|, que requiere autenticación con certificados tanto del lado del
-servidor como del cliente, y |PEAP|, que sólo requiere certificado en la parte
-del servidor.
-
-.. seealso:: Para consultar los principales protocolos creados con |EAP| puede
-   consultar `este artículo de Intel
-   <https://www.intel.es/content/www/es/es/support/articles/000006999/wireless/legacy-intel-wireless-products.html>`_.
+protocolo es un *framework* para crear protocolos concretos. Más adelante,
+:ref:`profundizaremos en la autenticación <radius-auth>`.
 
 Configuración básica
 ====================
@@ -68,7 +62,7 @@ arbitraria que habrá luego que trasladar a la configuración de éste:
 .. code-block:: docker
 
    client linksys {
-      ipaddr = 192.168.0.10
+      ipaddr = 192.168.1.1
       secret = clavesecreta
    }
 
@@ -77,7 +71,7 @@ También es posible indicar una red completa:
 .. code-block:: docker
 
    client pas {
-      ipaddr = 192.168.0.0/24
+      ipaddr = 192.168.1.0/24
       secret = clavesecreta
    }
 
@@ -92,7 +86,7 @@ permitirán el acceso a los solicitantes. Es posible enumerarlas en el archivo
 
 pero para evitar el engorro de alterar el archivo, recurriremos a utilizar otro
 *backend*. El más sencillo es una base de datos SQLite_, puesto que es probable
-que nuestro servidor mínimo ya tenga soporte para ellas\ [#]_. esta opción
+que nuestro servidor mínimo ya tenga soporte para ellas\ [#]_. Esta opción
 requiere habilitar el módulo::
 
    # cd /etc/freeradius/3.0/mods-enabled
@@ -124,8 +118,9 @@ base de datos::
    # chown freerad:freerad /var/cache/radius
 
 pero no necesitamos crearla, porque el servidor lo hará por nosotros cuando lo
-reiniciemos. Además convendría comprobar que dentro del bloque ``authorize`` del
-archivo :file:`sites-enabled/default` se encuentra el módulo listado:
+reiniciemos. Además convendría comprobar que dentro del bloque ``authorize`` de los
+archivos :file:`sites-available/default` y :file:`sites-available/inner-tunnel` se
+encuentra el módulo listado:
 
 .. code-block:: none
    :emphasize-lines: 3
@@ -137,18 +132,31 @@ archivo :file:`sites-enabled/default` se encuentra el módulo listado:
    }
 
 El signo "-" significa que el módulo es opcional y el servidor tolerará que ese
-módulo no esté habilitado. Por eso, el servicio funcionaba antes de que hayamos
-habilitado ``sql``. Por último, reiniciamos::
+módulo no esté habilitado. Por eso, el servicio funcionaba antes de que
+hubiéramos habilitado ``sql``. 
+
+.. note:: Estrictamente, |WPA|\ 2-Enterprise debe usar |EAP| para la autenticación
+   y los métodos más habituales (|PEAP|, |TTLS|, PWD) buscan las fuentes
+   de credenciales habilitadas en *inner-tunnel*, no en *default*. Sin embargo,
+   cuando hacemos :ref:`comprobaciones de acceso con radtest <radius-check>`  no se
+   usa |EAP|, sino mecanismos más simples como |PAP| o |CHAP|, de ahí que nos
+   interese comprobar que la fuente de credenciales está también listada en
+   *default*. Échele un vistazo a :ref:`radius-auth`.
+
+
+Por último, reiniciamos::
 
    # invoke-rc.d freeradius restart
 
 aunque, obviamente, no habrá credenciales almacenadas. Para ello debemos
 insertar registros en la tabla *radcheck*. Por ejemplo, esto::
 
-   # echo "INSERT INTO radcheck VALUES (NULL, 'cliente', 'Cleartext-Password', ':=', 'nolasabes');" \
-      | sqlite3 /var/cache/radius/users-sqlite.db
+   # sqlite3 /var/cache/radius/users-sqlite.db <<EOF
+   INSERT INTO radcheck
+   VALUES (NULL, 'cliente', 'Cleartext-Password', ':=', 'nolasabes');
+   EOF
 
-crea una credenciales *usuario/nolasabes*. Para comprobar que ha ido bien la
+crea unas credenciales *cliente/nolasabes*. Para comprobar que ha ido bien la
 configuración basta con ejecutar :command:`radtest` (incluido en el paquete
 :deb:`freeradius-tools`):
 
@@ -186,7 +194,7 @@ Una alternativa es :command:`radclient`:
 
 Para autenticar es más engorroso, pero tiene la ventaja de permitir el envío de
 otro tipo de paquetes lo que nos permite depurar la configuración en otros casos
-más complicado como se verá más adelante.
+más complicados como se verá más adelante.
 
 .. note:: Para depurar el funcionamiento, puede ejecutarse directamente el
    servicio con::
@@ -196,15 +204,20 @@ más complicado como se verá más adelante.
 .. caution:: Estas pruebas nos permiten comprobar que el servidor RADIUS
    funciona y nos autenticamos correctamente con los usuarios definidos, pero no
    son una prueba completa de que un punto de acceso configurado con seguridad
-   |WPA|\ 2-Enterprise funcione. Esto es debido a que no implementan la
-   autenticación |EAP|, sino otras más simples como |PAP| (la predeterminada) o
-   |CHAP|. Véase :ref:`radius-auth`.
+   |WPA|\ 2-Enterprise funcione porque:
+
+   + Hemos hecho una prueba accediendo al servidor a través de la interfaz
+     de *loopback*, pero el punto de acceso accederá a través de la interfaz
+     real (lo cual habremos debido habilitar en :file:`clients.conf`).
+   + La autenticación ha sido usando |PAP|, ya que :command:`radtest` es la
+     que usa, y no con |EAP| que es lo que requiere |WPA|\ -Enterprise y esta
+     orden no soporta.
 
 .. _radius-pa:
 
 Autenticadores
 ==============
-Para que el punto de acceso actúe como autenticador de nuestro servidores,
+Para que el punto de acceso actúe como autenticador de nuestros servidores,
 necesitamos configurar la seguridad de su red *wireless* del siguiente modo:
 
 .. table:: Parámetros de configuración
@@ -216,7 +229,7 @@ necesitamos configurar la seguridad de su red *wireless* del siguiente modo:
     secreto          clavesecreta
    ================= ===================
 
-donde hemos supuesto que nuestro servidor ocupa la |IP| *192.168.0.1*.
+donde hemos supuesto que nuestro servidor ocupa la |IP| *192.168.1.2*.
 
 .. image:: files/router-wifi-seg.png
 
@@ -257,8 +270,8 @@ exige:
       # cd /etc/freeradius/3.0/mods-enabled
       # ln -s ../mods-available/pam
 
-#. Que descomentemos en :file:`sites-enabled/default` y
-   :file:`sites-enabled/inner-tunnel` la línea referente a |PAM|.
+#. Que descomentemos en :file:`sites-available/default` y
+   :file:`sites-available/inner-tunnel` la línea referente a |PAM|.
 
 Para comprobar la autenticación :program:`freeradius` usa el servicio de |PAM|
 *radiusd* que ya viene preparado en el paquete. Para cualquier modificación del
@@ -270,7 +283,7 @@ PAM <pam>`.
 Métodos de autenticación
 ------------------------
 Los servidores |RADIUS| permiten distintos mecanismos de autenticación. Por eso,
-al conectarmos usando |WPA|\ 2-Enterprise desde un cliente (un móvil, un
+al conectarnos usando |WPA|\ 2-Enterprise desde un cliente (un móvil, un
 portátil) debemos eligir cómo se lleva a cabo el acceso:
 
 .. image:: files/android-wifi-conf.png
@@ -283,14 +296,40 @@ hacerlo ahora.
 
 .. rubric:: Un poco de teoría
 
-Antes de meternos en harina es preciso entender cómo es la autenticación. La
-autenticación en |WPA|\ 2-Enterprise es |EAP| y existen tres posibilidades:
+Antes de meternos en harina es preciso entender cómo es la autenticación. RADIUS
+permite distintos tipos de autenticación, pero, si nuestra intención es montarlo
+para el acceso Wi-Fi, el estándar `IEEE 802.1X
+<https://es.wikipedia.org/wiki/IEEE_802.1X>`_ obliga a que la autenticación sea
+|EAP|, por lo que |WPA|\ 2-Enterprise exige un método de autenticación |EAP|.
+Sin embargo, es útil darle soporte a los métodos no |EAP| en nuestro servidor
+por dos razones:
+
++ Pueden encapsularse en la autenticación |EAP| como veremos más adelante.
++ Los :ref:`mecanismos de comprobación que hemos visto hasta ahora <radius-check>`
+  los utilizan (:command:`radtest`, por ejemplo, soporta |PAP| y |CHAP|).
+
+Dentro de estos métodos no |EAP| los más habituales son:
+
+|PAP|
+   Es un mecanismo muy simple de transporte de credenciales. El cliente envía
+   sus credenciales al punto de acceso sin ninguna seguridad, por lo que
+   alguien que escuche, podrá leerlas\ [#]_.
+
+|CHAP|
+   Es un mecanismo basado en un reto criptográfico, por lo que las credenciales
+   no viajan en claro, pero aun así no es segura. Hay dos versiones: la clásica
+   incluida en el :rfc:`1994` (que usa MD5 y obliga a guardar las contraseñas en
+   texto plano) y |MSCHAP|, la versión de Microsoft desarrollada para los
+   entornos *Windows* (cuya versión 2 cifra con |DES| y permite guardar
+   contraseñas en formato MD4).
+
+En lo referente a |EAP|, tenemos distintas posibilidades:
 
 .. _dragonfly:
 
 a. Autenticación sin túnel |TLS| como es el caso de |EAP|\ -PWD, que
    logra la autenticación del cliente y la clave de sesión mediante el
-   intercambio *Dragonfly*\ [#]_ . Otro caso es el de |EAP|\ - SIM en
+   intercambio *Dragonfly*\ [#]_ . Otro caso es el de |EAP|\ -SIM en
    que servidor y cliente ya disponen de una clave simétrica predefinida en
    ambos extremos.
 
@@ -307,15 +346,15 @@ a. Autenticación sin túnel |TLS| como es el caso de |EAP|\ -PWD, que
    cliente sí tiene credenciales de acceso y esto exige, una vez que se ha
    establecido el túnel gracias al certificado del servidor, un método posterior
    (interior o de fase 2) que lleve a cabo la autenticación en sí. Por eso,
-   cuando la autentición es de este tipo, se usan dos métodos:
+   cuando la autenticación es de este tipo, se usan dos métodos:
 
    1. Método |EAP| *exterior*, que es el que posibilita el establecimiento del
       túnel. Es el caso de |EAP|\ -\ |PEAP| o |EAP|\ -\ |TTLS|.
 
    2. Método *interior*, que es el que posibilita la autenticación en sí con
-      credenciales una vez que se estableció el tunel seguro. Si el exterior es
+      credenciales una vez que se estableció el túnel seguro. Si el exterior es
       |EAP|\ -\ |PEAP|, este método *interior* será |EAP| también forzosamente
-      (como |EAP|\ - |GTC| o |EAP|\ - |MSCHAP|\ v2), pero si es |EAP|\ - |TTLS| no
+      (como |EAP|\ -\ |GTC| o |EAP|\ -\ |MSCHAP|\ v2), pero si es |EAP|\ -\ |TTLS| no
       tiene por qué y soporta otros métodos como |PAP| o |CHAP|\ [#]_.
 
    .. note:: La :ref:`captura que muestra la conexión con un sistema Android
@@ -326,18 +365,18 @@ a. Autenticación sin túnel |TLS| como es el caso de |EAP|\ -PWD, que
       establecer filtros o forzar a que tenga un valor determinado.
 
       En cuanto al certificado de la |CA| que nos sirve para validar el
-      certificado, hemos indicado que no se valida, pero si se hiciera
-      aparecerían otro campo sobre que pregunta sobre el dominio. Este dominio
+      certificado, hemos indicado que no se valida, pero, si se hiciera,
+      aparecería otro campo que pregunta sobre el dominio. Este dominio
       es el dominio para el que debe ser valido el certificado del servidor,
       como ocurre en los :ref:`certificados de servidor web <server-cert>`.
 
 En consecuencia:
 
 * Sólo en el caso (a) no tendremos que definir ningún certificado.
-* Sólo en el caso (c) tendremos que definir dos métodos (y el cliente de la
-  red wifi seleccionar los dos al establecer la conexión).
+* Sólo en el caso (c) tendremos que definir un certificado y dos métodos (y el
+  cliente de la red wifi seleccionar los dos al establecer la conexión).
 * Sólo en el caso (b), tendremos que definir, además del de servidor, un
-  certificado de cliente que cumple la función de la credenciales.
+  certificado de cliente que cumple la función de las credenciales.
 
 .. _radius-cert:
 
@@ -376,8 +415,8 @@ sus siglas en inglés).
 
 .. rubric:: Configuración en Freeradius_
 
-El meollo de gran parte de los expuesto está en el archivo
-:file:`modules-available/eap` que debería estar habilitado por defecto. Es ahí
+El meollo de gran parte de lo expuesto está en el archivo
+:file:`mods-available/eap` que debería estar habilitado por defecto. Es ahí
 donde se declaran los métodos |EAP| que soporta nuestro servidor y qué
 certificado de servidor se usa. Échemos un vistazo somero a su contenido para
 entender qué métodos de autenticación se soportan y, por tanto, qué métodos
@@ -389,7 +428,7 @@ una serie de subbloques (``peap``, ``gtc``, ``tls``, ``ttls``), etc. que definen
 métodos |EAP| de autenticación (|EAP|\ -\ |PEAP|, |EAP|\ -\ |GTC|, etc.). La
 única excepción es el bloque ``tls-config tls-common`` que no define un método
 de autenticación, sino una configuración |TLS| llamada ``tls-common`` que usan
-los métodos que basados en túneles |TLS|.
+los métodos basados en túneles |TLS|.
 
 Observando ese archivo podemos ver qué métodos de autenticación |EAP|
 soportamos:
@@ -401,7 +440,7 @@ soportamos:
    claro.  No es nada recomendable, porque MD5 está roto y, además, un atacante
    malicioso puede capturar la *salt*, el *hash* de respuesta e intentar hacer
    ataques de fuerza bruta con diccionario para intentar obtener la contraseña.
-   Por eso convendría desterrarlo de nuesta configuración. Para empezar es el
+   Por eso convendría desterrarlo de nuestra configuración. Para empezar es el
    predeterminado que se usará cuando el cliente no negocia cuál quiere usar:
 
    .. code-block:: none
@@ -415,24 +454,9 @@ soportamos:
    Así que mejor lo sustituimos por otro. Además, si buscamos encontraremos un
    bloque ``md5`` que sería mejor eliminar o comentar por completo.
   
-   Por último, deberíamos comprobar los bloques de métodos que crean un túnel
-   |TLS| (|EAP|\ -\ |PEAP| y |EAP|\ -\ |TTLS|) para utilizar otro método de
-   autenticación dentro de él para ver si alguno cita a |EAP|\ -MD5 como su
-   mecanismo interior predeterminado.
-
-|EAP|\ -PWD
-   No hay soporte para él, porque el bloque ``pwd`` está comentado. Es un método
-   fiable, así que podríamos darle soporte descomentando al menos las siguientes
-   líneas:
-
-   .. code-block:: none
-
-      pwd {
-         group = 19
-         server_id = dptoinfo@iescdl.es
-         [...]
-         virtual-server = "inner-tunnel"
-      }
+   Por último, deberíamos comprobar que ninguno de los bloques de métodos que
+   crean un túnel |TLS| (|EAP|\ -\ |PEAP| y |EAP|\ -\ |TTLS|) cita |EAP|\ -MD5
+   como su mecanismo interior predeterminado de autenticación.
 
 |EAP|\ -\ |PEAP|
    Es un protocolo que establece un túnel |TLS| para realizar dentro de él la
@@ -452,7 +476,7 @@ soportamos:
    - El bloque ``tls-common`` contiene la configuración para crear el túnel |TLS|.
    - El método interior de autenticación por defecto es |MSCHAP|\ v2, pero el
      cliente podrá escoger cualquiera dentro de los que el servidor permite que
-     precisamente están recogidos en el propio archivo que estamos consultado
+     precisamente están recogidos en el propio archivo que estamos consultando
      (|MSCHAP|\ v2 y |GTC|).
    - Qué ocurre dentro del túnel (básicamente lo que diga el archivo
      :file:`sites-available/inner-tunnel` que es el que tiene un bloque con el
@@ -467,9 +491,9 @@ soportamos:
    .. code-block:: none
       :emphasize-lines: 3
 
-      peap {
+      ttls {
               tls = tls-common
-              default_eap_type = md5  # Cambiar mschapv2
+              default_eap_type = md5  # Cambiar a mschapv2 o pap
               # [...]
               virtual_server = "inner-tunnel"
       }
@@ -479,9 +503,47 @@ soportamos:
    caso, la gran diferencia respecto a |PEAP| es que |TTLS| permite dentro del
    túnel métodos que no sean |EAP|, por lo que el cliente podrá elegir entre
    todos los métodos que se desglosan en los bloques ``authorize`` y
-   ``autenticate`` de :file:`sites-available/inner-tunnel` entre los que
-   forzosamente estara |EAP| (para que la configuración sirva para |PEAP| que
-   está obligado a usarlo), pero también |PAP| o |CHAP|.
+   ``authenticate`` de :file:`sites-available/inner-tunnel` entre los que
+   forzosamente estará |EAP| (para que la configuración sirva para |PEAP| que
+   está obligado a usarlo), pero también |PAP| o |CHAP|, entre otros.
+
+|EAP|\ -PWD
+   No hay soporte para él, porque el bloque ``pwd`` está comentado. Es un método
+   fiable, así que podríamos darle soporte descomentando al menos las siguientes
+   líneas:
+
+   .. code-block:: none
+
+      pwd {
+         group = 19
+         server_id = dptoinfo@iescdl.es
+         [...]
+         virtual_server = "inner-tunnel"
+      }
+
+   Nótese que hay una referencia (confusa) a *inner-tunnel* a pesar de que este
+   método no crea un túnel y, por tanto, no hay nada que definir dentro del
+   túnel. La causa está en que el servidor debe saber dónde consultar las
+   contraseñas (si en :file:`users`, en |SQL|, en |LDAP|, etc.) y esta información
+   está en el bloque ``authorize`` de *inner-tunnel*.
+
+   .. note:: Este método es menos usado que |PEAP| o |TTLS| por tres razones
+      fundamentalmente:
+
+      + La identidad del cliente (nombre de usuario) viaja en claro, por lo
+        que puede ser interceptada, cosa que no ocurre en los métodos basados
+        en túnel |TLS| en que las credenciales reales viajan cifradas en el
+        túnel y se usa un nombre de usuario distinto (habitualmente *anonymous*)
+        para el establecimiento del túnel.
+      + Tiene un pobre soporte en *Windows* y *Mac*.
+      + Obliga a guardar las contraseñas en claro (véase :ref:`contraseñas
+        ofuscadas <radius-crypt-passwd>`).
+
+      Sin embargo, es seguro ya que al basarse en un acuerdo de clave
+      *Dragonfly* y no en su transporte (véase :ref:`hibrido`), el cliente
+      nunca envía la contraseña al servidor, por lo que ni puede ser
+      interceptada por un tercero ni obtenida por un punto de acceso
+      fraudulento.
 
 |EAP|\ -\ |TLS|
    En este la configuración básica es:
@@ -506,7 +568,8 @@ soportamos:
    Este protocolo es básicamente un envoltorio |EAP| para el transporte de
    credenciales (como es el caso de |PAP| o credenciales |LDAP|, por ejemplo),
    por lo que su configuración consiste en indicar cuál es el protocolo
-   encapsulado.
+   encapsulado. Su mayor inconveniente es que no tiene soporte nativo en
+   sistemas *Windows*.
 
    .. note:: Nótese que |CHAP| no es posible, porque es un reto criptográfico,
       no un transporte de credenciales.
@@ -521,6 +584,10 @@ certificado y clave privada se usa, qué servicio |OCSP| puede usar el cliente
 para comprobar certificados, etc. En el archivo que viene con el certificado es
 autofirmado (*snakeoil* en *Debian*). Véase más adelante :ref:`sobre
 certificados <radius-cert>`.
+
+.. seealso:: Para consultar los principales protocolos creados con |EAP| puede
+   consultar `este artículo de Intel
+   <https://www.intel.es/content/www/es/es/support/articles/000006999/wireless/legacy-intel-wireless-products.html>`_.
 
 .. _radius-eapol_test:
 
@@ -559,21 +626,68 @@ Con este archivo podremos hacer una prueba completa:
    [...]
    SUCCESS
 
+.. _radius-crypt-passwd:
+
+Contraseñas ofuscadas
+---------------------
+En la configuración vista hasta ahora, hemos almacenado las contraseñas en claro
+(``Cleartext-Password``) y eso es un enorme problema de seguridad si se
+compromete el servidor. Por eso, RADIUS permite almacenar las contraseñas
+ofuscadas con una función de *hash* usando |MCF| (véase las :ref:`explicaciones
+sobre /etc/shadow <etc_shadow>`, que también usa esa convención).
+
+Optar por ofuscar las contraseñas, sin embargo, nos limita los métodos de
+autenticación que podremos soportar a:
+
++ |PAP|.
++ |EAP|\ -\ |TTLS| + |PAP|.
++ |EAP|\ -\ |PEAP| + |GTC|, el cual a su vez deberá encapsular |PAP|.
+
+Por tanto, debemos revisar los archivos citados bajo el :ref:`epígrafe anterior
+<radius-auth>` (:file:`sites-available/default`,
+:file:`sites-available/inner-tunnel`, :file:`mods-available/eap`) para
+asegurarnos de que sólo esos tres métodos son los aceptados\ [#]_.
+
+Hecho lo anterior, almacenar ofuscadas las contraseñas es muy sencillo: en vez
+de usar en los registros ``Cleartext-Password`` debemos usar ``Crypt-Password``
+y generar la cadena ofuscada con :ref:`mkpasswd <mkpasswd>` del paquete
+:deb:`whois`:
+
+.. code-block:: console
+   :emphasize-lines: 3
+
+   # sqlite3 /var/cache/radius/users-sqlite.db <<EOF
+   INSERT INTO radcheck
+   VALUES (NULL, 'cliente', 'Crypt-Password', ':=', '$(mkpasswd -s)');
+   EOF
+
+La orden nos pedirá la contraseña de forma interactiva. Si quisiéramos indicarla
+dentro de la orden:
+
+.. code-block:: console
+   :emphasize-lines: 3
+
+   # sqlite3 /var/cache/radius/users-sqlite.db <<EOF
+   INSERT INTO radcheck
+   VALUES (NULL, 'cliente', 'Crypt-Password', ':=', '$(mkpasswd nolasabes)');
+   EOF
+
 Grupos
 ------
 Los usuarios de RADIUS pueden pertenecer a grupos lo que permite establecer
 políticas sin tener que asignarlas individualmente a cada usuario.  Por ejemplo,
 podríamos distinguir entre el grupo *pringaos* y el grupo *privilegiaos*. Todos
-los usuario que pertenecen al primero puede tener una limitación horaria de 8:00
+los usuarios que pertenecen al primero puede tener una limitación horaria de 8:00
 a 12:00 sólo en días laborables y todos los del segundo una limitación de
 8:00-20:00 todos los días.
 
-En :file:`users` no podemos definir usuarios, pero sí si utilizamos |SQL|:
+Con :file:`users` no podemos definir grupos, pero sí si utilizamos como fuente
+de datos |SQL|:
 
 .. code-block:: sql
 
-   INSERT INTO radusergrpup (username, groupname, priority)
-   VALUES ('cliente', 'pringaos', 1);
+   INSERT INTO radusergroup
+   VALUES (NULL, 'cliente', 'pringaos', 1);
 
 En este caso, hemos añadido (en la tabla ``radusergroup`` que es la apropiada)
 el usuario *cliente* al grupo *pringaos* con un orden de procesamiento de **1**.
@@ -590,7 +704,7 @@ darle valor a atributo se pueden usar dos operadores:
 + El operador ``=`` respeta cualquier valor anterior definido.
 
 .. warning:: Sin embargo, para cualquier atributo que se incluya en la tabla
-   ``radcheck`` asegúrese de usar siempre ``:=``.
+   ``radcheck``, si la intención es asignar, asegúrese de usar siempre ``:=``.
 
 Volveremos a esto con ejemplos, cuando sepamos cómo definir algunas
 limitaciones.
@@ -614,20 +728,20 @@ Obsérvese que podemos distinguir en estas limitaciones:
 
 a. Accesos que, por haberse superado ya el límite, se sabe que se tienen
    que rechazar como lo son el horario de acceso, si accedemos fuera de él, o el
-   número máximo de conexiones simultáneas, si ya las hemos alcanado. Estas
-   limitaciones las infoma RADIUS enviando un paquete ``Access-Reject``
-   en vez de un paquete ``Access-Access``.
+   número máximo de conexiones simultáneas, si ya las hemos alcanzado. Estas
+   limitaciones las informa RADIUS enviando un paquete ``Access-Reject``
+   en vez de un paquete ``Access-Accept``.
 
-#. Accesos que aún no han alcanzado el límite, pero que lo alcazarán en el
+#. Accesos que aún no han alcanzado el límite, pero que lo alcanzarán en el
    futuro, como lo son el horario de acceso, si accedemos dentro de él, la
    duración máxima de sesión, o el tiempo máximo de uso, si aún no lo hemos
    alcanzado. Estas limitaciones las informa RADIUS enviando un campo
-   ``Session-Timeout`` en el paquete ``Access-Access``, es decir, el servidor
+   ``Session-Timeout`` en el paquete ``Access-Accept``, es decir, el servidor
    RADIUS informa al punto de acceso que debe aceptarse la conexión, pero le
    informa cuándo debe desconectar al cliente.
 
 #. Accesos, que aún no han alcanzado el límite, y que no puede estimarse cuándo
-   se alcanzarán como el máximo volumen de tráfico. En estos caso, el servidor
+   se alcanzarán como el máximo volumen de tráfico. En estos casos, el servidor
    RADIUS informa al punto de acceso en el momento de sobrepasar el límite con
    un paquete ``Disconnect-Request`` (o ``CoA-Request`` si alcanzar el límite
    supone una modificación de las condiciones de conexion como disminuir la
@@ -678,7 +792,7 @@ mínimo que debe quedar a la franja horaria para que se acepte la conexión:
    }
 
 Además, debemos asegurarnos de que en el bloque ``authorize`` del archivo
-:file:`sites-enabled/default` se encuentra incluido el módulo:
+:file:`sites-available/default` se encuentra incluido el módulo:
 
 .. code-block:: none
    :emphasize-lines: 5
@@ -691,7 +805,7 @@ Además, debemos asegurarnos de que en el bloque ``authorize`` del archivo
       # [...]
    }
 
-Como se ve, el módulo debe estar listado despues de ``sql``. Hasta aquí nos
+Como se ve, el módulo debe estar listado después de ``sql``. Hasta aquí nos
 hemos limitado a comprobar que nuestro servidor está preparado para atender las
 limitaciones de horario que definamos. Además, tenemos que tener presente que
 estas limitaciones están referidas a la hora local del servidor RADIUS por lo
@@ -706,7 +820,7 @@ reglas son sencillas:
 * Junto al día se añade el horario en la forma hhmm-hhmm. Por ejemplo, ``0800-1450``.
   Es válido que el primer momento sea mayor que el segundo (p. ej.
   ``1450-0800``) lo cual significa desde el comienzo del día al segundo momento
-  y dese el primer momento al final del día (o sea, ``0000-0800`` y
+  y desde el primer momento al final del día (o sea, ``0000-0800`` y
   ``1450-2359``), o si se prefiere entender de otro modo, cualquier horario
   excepto el expresado (es decir, en todo momento excepto de ``0801-1449``).
   Además, un día sin horario significa todo el día.
@@ -719,7 +833,7 @@ Ejemplos:
 
 ``Login-Time = Wk1445-0815,Sa,Su0800-1400``
    Cualquier día laborable en cualquier horario excepto las mañanas entre las
-   ocho y dieciséis y las tres menos catorce minutos, todo el día del sábado y
+   ocho y dieciséis y las tres menos dieciséis minutos, todo el día del sábado y
    las mañanas de los domingos de ocho a dos.
 
 ¿Cómo establecemos estas restricciones? Para un usuario hay que escribir en la
@@ -727,8 +841,8 @@ tabla *radcheck*:
 
 .. code-block:: sql
 
-   INSERT INTO radcheck (username, attribute, op, value)
-   VALUES ('cliente', 'Login-Time', ':=', 'Wk1445-0815,Sa,Su0800-1400');
+   INSERT INTO radcheck
+   VALUES (NULL, 'cliente', 'Login-Time', ':=', 'Wk1445-0815,Sa,Su0800-1400');
 
 Y para un grupo en la tabla *radgroupcheck*:
 
@@ -773,8 +887,8 @@ Fuera del horario, en cambio obtendremos un ``Access-Reject``.
    arrancar manualmente :command:`freeradius` haciéndole creer que trabaja a
    distintas horas y días::
 
-   # faketime '15:00' freeradius -X
-   # faketime 'next Sunday 14:45' freeradius -X
+      # faketime '15:00' freeradius -X
+      # faketime 'next Sunday 14:45' freeradius -X
 
 .. caution:: Si realiza las pruebas con un punto de acceso y un dispositivo
    móvil, tenga presente que en el estándar 802.11i se considera el cacheo de la
@@ -792,17 +906,17 @@ el atributo ``Session-Timeout``. Por tanto, podemos hacer lo siguiente:
 .. code-block:: sql
 
    -- Limitación para usuario: 2 minutos
-   INSERT INTO radreply (username, attribute, op, value)
-   VALUES ('cliente', 'Session-Timeout', '=', '120');
+   INSERT INTO radreply
+   VALUES (NULL, 'cliente', 'Session-Timeout', '=', '120');
 
    -- Limitación para grupo: 2 minutos
-   INSERT INTO radgroupreply (groupname, attribute, op, value)
-   VALUES ('pringaos', 'Session-Timeout', '=', '120');
+   INSERT INTO radgroupreply
+   VALUES (NULL, 'pringaos', 'Session-Timeout', '=', '120');
 
 La limitación es ridícula, pero nos puede servir para comprobar rápidamente si
 nuestro punto de acceso atiende a este atributo. Para comprobar la configuración
 podemos recurrir a :command:`radtest` y ver si el atributo se incluye en la
-respuesta ``Accept-Accept``:
+respuesta ``Access-Accept``:
 
 
 .. code-block:: console
@@ -828,7 +942,7 @@ es defecto del punto de acceso, que no atiende a este atributo.
 
 Esta limitación (``Simultaneous-Use``) exige habilitar la contabilidad, esto es,
 que el servidor atienda a la información que recibe del punto de acceso y la
-apunte en la base de datos. Sin embargo, a diferencias de otras basadas en
+apunte en la base de datos. Sin embargo, a diferencia de otras basadas en
 límites de tiempo o de tráfico acomulados, no requiere ``sqlcounter`` y le basta
 con ``sql``.
 
@@ -839,11 +953,11 @@ simultáneas son:
 
   + Esté descomentada la variable *simul_count_query*.
   + Esté descomentada la variable *simul_verify_query* y, además, corregido
-    un *bug* en la definición de la variable: ``${group_atribute}`` debe
+    un *bug* en la definición de la variable: ``${group_attribute}`` debe
     ser ``SQL-User-Name`` como en el caso de la variable anterior.
 
-* Que en :file:`sites-available/default` el bloque ``session`` tenga
-  descomentado el módulo ``sql``:
+* Que en :file:`sites-available/default` los bloques ``session`` y
+  ``accounting`` tenga descomentado el módulo ``sql``:
 
   .. code-block:: none
 
@@ -871,7 +985,7 @@ simultáneas son:
     (habitualmente el genérico *anonymous*), sino el real con que se autentica
     en el método interior.
 
-  Esto dará soporte a protocolos que establece túnel |TLS| como |EAP|\ -\ |PEAP|
+  Esto dará soporte a protocolos que establecen túnel |TLS| como |EAP|\ -\ |PEAP|
   o |EAP|\ -\ |TTLS|.
 
 Una vez hecho esto ya podemos definir límites para usuarios o grupos:
@@ -879,12 +993,12 @@ Una vez hecho esto ya podemos definir límites para usuarios o grupos:
 .. code-block:: sql
 
    -- El usuario cliente sólo puede estar conectado desde dos dispositivos
-   INSERT INTO radcheck (username, attribute, op, value)
-   VALUES ('cliente', 'Simultaneous-Use', ':=', '2');
+   INSERT INTO radcheck
+   VALUES (NULL, 'cliente', 'Simultaneous-Use', ':=', '2');
 
    -- Los pringaos sólo pueden conectarse desde un dispositivo a la vez.
-   INSERT INTO radgroupcheck (groupname, attribute, op, value)
-   VALUES ('pringaos', 'Simultaneous-Use', '=', '1');
+   INSERT INTO radgroupcheck
+   VALUES (NULL, 'pringaos', 'Simultaneous-Use', '=', '1');
 
 Y listo: tenemos el servidor montado con una limitación de conexiones
 simultáneas. Ahora simulemos conexiones::
@@ -931,24 +1045,43 @@ que el cliente se conecte.
    instalado el cliente :deb:`sqlite3`, pero es pequeño y solo se necesita para
    registrar los usuarios.
 
+.. [#] Entre el punto de acceso y el servidor RADIUS la contraseña sí se ofusca,
+   ya que se aplica una operación XOR entre la contraseña y el secreto
+   compartido junto al identificador de la petición (*Request Authenticator*),
+   aprovechando que XOR es una operación reversible:
+
+   .. math::
+
+      A \oplus B &= C \\
+      C \oplus B &= A
+
+   El punto de acceso hace la operación entre **A** (la contraseña en claro) y
+   **B** (el secreto compartido y *Request Authenticator*) y transmite **C**;
+   el servidor RADIUS, la operación entre **C** y **B** y recupera **A**.
+
 .. [#] Es una variante de un :ref:`intercambio Diffie-Hellman de clave elíptica
    efímero (ECDHE) <diffie-hellman>` en que el punto base de la curva no se
    comparte públicamente entre ambos extremos (como el resto de parámetros),
    sino que es generado de forma independiente en cada uno de ellos a partir de
    la contraseña de usuario y algunos otros datos. El nombre de usuario sí viaja
-   en claro. Si el cliente no conoce la contraseña, entonce no podrá derivar
-   correctamente el punto de la curva y el intercambio de clave Diffie-Hellmann
+   en claro. Si el cliente no conoce la contraseña, entonces no podrá derivar
+   correctamente el punto de la curva y el intercambio de clave Diffie-Hellman
    no tendrá éxito.
 
 .. [#] |PAP| y |CHAP| son métodos que se bastan por sí solos para la autenticación
-   sin necesidad del túnel previo |TLS| (como podría serlo |EAP|\ -PWD. Pero
-   son obsoletos, inseguros y, sobretodo, no son |EAP|, por lo que como métodos
+   sin necesidad del túnel previo |TLS| (como podría serlo |EAP|\ -PWD). Pero
+   son obsoletos, inseguros y, sobre todo, no son |EAP|, por lo que como métodos
    autosuficientes no pueden usarse en |WPA|\ 2-Enterprise.
 
 .. [#] Para entender apropiadamente todo esto debería tener algunas nociones de
-   Criptografía (revise el :ref:`apendice al respecto <crypto>`, si no es así).
+   Criptografía (revise el :ref:`apéndice al respecto <crypto>`, si no es así).
    En particular, estamos refiriéndonos al concepto de :ref:`cadena de confianza
    <pki>`
+
+.. [#] Teóricamente, también podemos deshabilitar el soporte para |CHAP| y
+   |MSCHAP|, eliminando de :file:`mods-enabled/` los archivos :file:`chap` y
+   :file:`mschap`, pero hay otros archivos que hacen referencia a ellos, así que
+   es más fácil, mantenerlo.
 
 .. [#] Si se agregó el usuario a dos grupos con el mismo orden de procesamiento,
    el comportamiento no está definido y es imprevisible.
@@ -956,21 +1089,23 @@ que el cliente se conecte.
 .. |RADIUS| replace:: :abbr:`RADIUS (Remote Authentication Dial In User Service)`
 .. |EAP| replace:: :abbr:`EAP (Extensible Authentication Protocol)`
 .. |PEAP| replace:: :abbr:`PEAP (Protected Extensible Authentication Protocol)`
-.. |NAS| replace:: :abbr:`NAS (Network Authentication Server)`
+.. |NAS| replace:: :abbr:`NAS (Network Access Server)`
 .. |TLS| replace:: :abbr:`TLS (Transport Layer Security)`
 .. |UDP| replace:: :abbr:`UDP (User Datagram Protocol)`
 .. |WPA| replace:: :abbr:`WPA (Wifi Protected Access)`
 .. |TTLS| replace:: :abbr:`TTLS (Tunneled Transport Layer Security)`
 .. |PAP| replace:: :abbr:`PAP (Password Authentication Protocol)`
-.. |CHAP| replace:: :abbr:`CHAP (Challenge Hansshake Authentication Protocol)`
+.. |CHAP| replace:: :abbr:`CHAP (Challenge Handshake Authentication Protocol)`
 .. |MSCHAP| replace:: :abbr:`MSCHAP (MicroSoft CHAP)`
 .. |GTC| replace:: :abbr:`GTC (Generic Token Card)`
 .. |CA| replace:: :abbr:`CA (Certification Authority)`
-.. |UEM| replace:: :abbr:`UEM (Unified Enpoins Management)`
+.. |UEM| replace:: :abbr:`UEM (Unified Enpoint Management)`
 .. |SQL| replace:: :abbr:`SQL (Structured Query Language)`
 .. |PMK| replace:: :abbr:`PMK (Pairwise Master Key)`
 .. |OID| replace:: :abbr:`OID (Object IDentifier)`
 .. |OCSP| replace:: :abbr:`OCSP (Online Certificate Status Protocol)`
+.. |MCF| replace:: :abbr:`MCF (Modular Crypt Format)`
+.. |DES| replace:: :abbr:`DES (Data Encryption Standard)`
 
 .. _Freeradius: https://freeradius.org/
 .. _SQLite: https://sqlite.org/

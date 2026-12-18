@@ -1,6 +1,6 @@
 Apéndices
 =========
-El epígrafe está dedicado a temas relacionados con el sistema, pero no
+Esta sección está dedicada a temas relacionados con el sistema, pero no
 propios de él.
 
 .. toctree:: 
